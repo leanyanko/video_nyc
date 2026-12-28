@@ -49,11 +49,19 @@ The list also shows until when a draft can be remade in 1080p: with fal.ai that 
 A name before a quote says who speaks, "Voiceover:" is heard without moving lips, and "End caption:" is put on
 the video by the app in step 3.
 
-## Places and other people
+## Series
 
-One library for all videos. Add a picture of a room or a street once, and scenes with its name in their title use it. You can
-also choose the place for each scene. Other people are used in every scene that names them. One take can use nine
-pictures, counting the main character. Pictures need at least 300 pixels on each side.
+A series holds videos that share people and places. Every video belongs to one, and "+ New series" starts another. A new video
+keeps the main character, the look and the shape of the one you have open. "Someone from this series" makes any of its people the main character.
+
+- **People.** They are used in every scene that names them. When a scenario brings somebody new, the app asks whether they will appear
+  again and whether to make an avatar. Without an Anthropic key it notices people who have lines (Name: "words"). With one,
+  Claude also finds people who say nothing and suggests how they look, for about a cent.
+- **Places.** Scenes with the name of a place in their title use its picture. You can also choose the place for each scene.
+  Up to five pictures from different angles help the model keep a room the same.
+
+One take can use nine pictures, counting the main character. Everybody and every place gets one first, and other angles fill what
+is left. Pictures need at least 300 pixels on each side. A new avatar does not change videos that are already filmed with their main character.
 
 ## Subtitles and cover picture
 

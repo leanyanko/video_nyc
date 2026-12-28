@@ -101,8 +101,8 @@ def add_waiting_videos():
         if "cover" in item:
             pr["cover"] = clean_cover(item["cover"])
         for person in item.get("people", []):  # [{"name", "about"}], unless somebody has that name already
-            if person["name"].lower() not in [a["name"].lower() for a in library()["assets"].values()]:
-                add_to_library("person", person["name"], person["about"])
+            if person["name"].lower() not in [a["name"].lower() for a in shelf(pr).values()]:
+                add_to_library(pr, "person", person["name"], person["about"])
         keep_script(f)
         print("Added the video “%s”." % pr["project"]["title"])
 
@@ -121,19 +121,25 @@ def find_project(pid):
     raise Problem("The app was updated or this video is gone. Reload the page.")
 
 
-def new_project(source=None):
-    """An empty video, or one that starts with another's script and character."""
+def new_project(source=None, copy=True, series=None):
+    """An empty video, one that copies another, or (copy=False) the next video of the same series:
+    without scenes, but with the main character, the look and the shape of the video it comes after."""
+    project, assets = {"title": "Untitled video", "scenes": [{"title": "Scene 1", "seconds": 8}]}, {}
     if source:
-        project = json.loads(json.dumps(source["project"]))
-        project["title"] = (project["title"] + " (copy)")[:120]
+        if copy:
+            project = json.loads(json.dumps(source["project"]))
+            project["title"] = (project["title"] + " (copy)")[:120]
+        else:
+            project.update({k: source["project"][k] for k in ("character", "look", "aspect")})
         hero = source["assets"].get("character", {})
         keep = {k: v for k, v in hero.items() if k in ("file", "own", "mode", "made_from")}
         assets = {"character": dict(keep, status="ready", error=None)} if hero.get("file") else {}
-    else:
-        project, assets = {"title": "Untitled video", "scenes": [{"title": "Scene 1", "seconds": 8}]}, {}
-    pr = {"id": os.urandom(4).hex(), "rev": 1, "project": clean_project(project), "assets": assets}
-    if source and "cover" in source:
-        pr["cover"] = dict(source["cover"])
+    pr = {"id": os.urandom(4).hex(), "rev": 1, "project": clean_project(project), "assets": assets,
+          "series": source["series"] if source else series or state["series"][0]["id"]}
+    if source:
+        pr.update({k: json.loads(json.dumps(source[k])) for k in ("lead", "lead_names") if k in source})
+        if copy:
+            pr.update({k: json.loads(json.dumps(source[k])) for k in ("cover", "found", "not_people") if k in source})
     settle(pr)
     state["projects"].append(pr)
     return pr
@@ -308,26 +314,163 @@ def best_split(scenes):
     return best[(n, count)][1]
 
 
-# ---------- the library: places and other people, shared by all videos ----------
-# state["library"]["assets"] = {"person:<id>" or "place:<id>": {"name", "about", "file", ...}}.
-# It has the shape of a project, so that work() can make a picture for it.
+# ---------- series and what their videos share ----------
+# state["series"] = [{"id", "title"}], and every video and every library item has a "series".
+# state["library"]["assets"] = {"person:<id>" or "place:<id>": {"name", "about", "file", "series", ...}}.
+# It has the shape of a project, so that work() can make a picture for it. More fields of an item:
+#   "more": other pictures of a place, from different angles
+#   "only": the id of the one video that a person appears in
+# A video's "lead" is the library key of its main character, or "" if that person stays out of the library.
+# The video keeps its own copy of the picture, so a new avatar doesn't make finished videos outdated.
+
+NAMELESS = "Main character"  # what a main character is called until they get a name
+MOST_ANGLES = 5  # pictures of one place
+
 
 def library():
     return state.setdefault("library", {"id": "library", "assets": {}})
 
 
-def add_to_library(kind, name="", about=""):
-    if len(library()["assets"]) >= 200:
+def shelf(pr):
+    """The people and places that this video can use."""
+    return {k: a for k, a in library()["assets"].items() if a["series"] == pr["series"] and a.get("only") in (None, pr["id"])}
+
+
+def add_series(title):
+    if len(state["series"]) >= 100:
+        raise Problem("There are too many series.")
+    state["series"].append({"id": os.urandom(4).hex(), "title": title[:80]})
+    return state["series"][-1]["id"]
+
+
+def start_first_series():
+    """Before series existed, all videos shared one library. That becomes the first series,
+    and its main character gets an avatar in the library too."""
+    if "series" in state:
+        return
+    backup = DATA / "state-before-series.json"
+    if STATE_FILE.exists() and not backup.exists():
+        shutil.copy2(STATE_FILE, backup)
+    state["series"] = []
+    sid = add_series("My series")
+    for item in state["projects"] + list(library()["assets"].values()):
+        item["series"] = sid
+    for pr in state["projects"]:
+        if pr["assets"].get("character", {}).get("file"):
+            keep_lead(pr, "")
+            break
+    save_state()
+
+
+def keep_lead(pr, name):
+    """Puts the main character of a video into the library, for all videos that use the same picture."""
+    hero = pr["assets"].get("character", {})
+    if not hero.get("file") or hero.get("status") == "working":
+        raise Problem("Wait until the main character has a picture.")
+    key = add_to_library(pr, "person", name.strip() or NAMELESS, pr["project"]["character"])
+    library()["assets"][key].update({k: hero.get(k) for k in ("file", "own", "mode")}, status="ready", error=None)
+    for other in state["projects"]:
+        if other["series"] == pr["series"] and not other.get("lead") and other["assets"].get("character", {}).get("file") == hero["file"]:
+            other["lead"] = key
+
+
+def use_lead(pr, key):
+    """Makes somebody from the library the main character of this video."""
+    item = shelf(pr).get(key)
+    if not item or not key.startswith("person:") or not has_picture(item) or item["status"] == "working":
+        raise Problem("Choose a person who has a picture.")
+    if pr["assets"].get("character", {}).get("status") == "working":
+        raise Problem("The character is still being made. Wait for it.")
+    pr["assets"]["character"] = {"status": "ready", "error": None, "file": item["file"], "own": True, "mode": item["mode"]}
+    if pr.get("lead") != key:  # the same person again keeps this video's own words, such as other clothes
+        pr["lead"] = key
+        pr.pop("lead_names", None)
+        if item["about"].strip():
+            set_project(pr, dict(pr["project"], character=item["about"]))
+
+
+def lead_names(pr):
+    """What the scenes may call the main character, besides she or he."""
+    name = library()["assets"].get(pr.get("lead"), {}).get("name", "").strip()
+    return ([name] if name and name != NAMELESS else []) + pr.get("lead_names", [])
+
+
+def add_to_library(pr, kind, name="", about=""):
+    if len(library()["assets"]) >= 1000:
         raise Problem("The library is full.")
     key = "%s:%s" % (kind, os.urandom(4).hex())
-    library()["assets"][key] = {"name": name[:60], "about": about[:1000], "status": "empty"}
+    library()["assets"][key] = {"name": name[:60], "about": about[:1000], "status": "empty", "series": pr["series"]}
     return key
+
+
+def script_text(pr):
+    return "\n".join(s["title"] + "\n" + s["prompt"] for s in pr["project"]["scenes"])
+
+
+def questions(pr):
+    """People in the scenes that the app doesn't know yet, and a new main character. The page asks about each
+    of them: will they appear again, and should they have an avatar?"""
+    text, out = script_text(pr), []
+    known = [a["name"].strip().lower() for k, a in shelf(pr).items() if k.startswith("person:")]
+    known += [n.lower() for n in lead_names(pr) + pr.get("not_people", [])]
+    looks = {f["name"].lower(): f for f in pr.get("found", []) if scenario.mentions(f["name"], text)}
+    names = [f["name"] for f in looks.values()] + [n for n in scenario.speakers(text) if n.lower() not in looks]
+    for name in names:
+        if name.lower() not in known:
+            earlier = next((a for a in library()["assets"].values() if a["series"] == pr["series"] and a.get("only")
+                            and a["name"].strip().lower() == name.lower()), None)
+            film = next((x["project"]["title"] for x in state["projects"] if earlier and x["id"] == earlier["only"]), "")
+            out.append({"name": name, "about": looks.get(name.lower(), {}).get("about") or (earlier or {}).get("about", ""),
+                        "earlier": film, "file": earlier.get("file") if earlier and has_picture(earlier) else None})
+    hero = pr["assets"].get("character", {})
+    if "lead" not in pr and hero.get("file") and hero.get("status") == "ready":
+        out.insert(0, {"name": "", "lead": True, "file": hero["file"]})
+    return out
+
+
+def answer(pr, body):
+    """What the person said about one of the questions."""
+    said, name = body.get("answer"), str(body.get("name") or "")[:60]
+    asked = next((q for q in questions(pr) if q["name"] == name), None)
+    if not asked:
+        raise Problem("This was answered already. Reload the page.")
+    if asked.get("lead"):
+        if said == "again":
+            return keep_lead(pr, str(body.get("called") or ""))
+        pr["lead"] = ""
+        return
+    if said == "nobody":
+        pr.setdefault("not_people", []).append(name)
+    elif said == "main":
+        item = library()["assets"].get(pr.get("lead"))
+        if item and item["name"] == NAMELESS:
+            item["name"] = name
+        else:
+            pr.setdefault("lead_names", []).append(name)
+    elif said in ("again", "avatar", "once"):
+        about = str(body.get("about") or "").strip()
+        if said == "avatar" and not about:
+            raise Problem("Describe how %s looks first." % name)
+        earlier = next((k for k, a in library()["assets"].items() if a["series"] == pr["series"] and a.get("only")
+                        and a["name"].strip().lower() == name.lower()), None)
+        if said != "once" and earlier:  # was in one video, and now comes back
+            key = earlier
+            library()["assets"][key].pop("only")
+            library()["assets"][key]["about"] = about[:1000]
+        else:
+            key = add_to_library(pr, "person", name, about)
+        if said == "once":
+            library()["assets"][key]["only"] = pr["id"]
+        if said == "avatar":
+            make_avatar(pr, key)
+    else:
+        raise Problem("Unknown answer.")
 
 
 def cast(pr):
     """{scene id: {"place": library key or None, "people": [library keys]}}.
     People are found by their name in the scene."""
-    items, out, before = library()["assets"], {}, None
+    items, out, before = shelf(pr), {}, None
     for s in pr["project"]["scenes"]:
         place = s["place"]
         if place == "auto":
@@ -342,8 +485,8 @@ def cast(pr):
         before = place
         words = s["title"] + "\n" + s["prompt"]
         out[s["id"]] = {"place": place, "people": [
-            k for k, a in items.items() if k.startswith("person:") and a["name"].strip()
-            and re.search(r"(?<!\w)%s(?!\w)" % re.escape(a["name"].strip()), words, re.I)]}
+            k for k, a in items.items() if k.startswith("person:") and k != pr.get("lead")
+            and a["name"] != NAMELESS and scenario.mentions(a["name"], words)]}
     return out
 
 
@@ -352,13 +495,17 @@ def has_picture(item):
 
 
 def references(pr, t):
-    """[(number, library key)] of the pictures sent along with a take. Number 1 is the main character."""
+    """[(number, library key, file)] of the pictures sent along with a take. Number 1 is the main character.
+    Everybody and every place gets one picture first. Then other angles of the places fill what is left."""
     items, linked, keys = library()["assets"], cast(pr), []
     for s in t["scenes"]:
         for key in linked[s["id"]]["people"] + [linked[s["id"]]["place"]]:
             if key and key not in keys and has_picture(items[key]):
                 keys.append(key)
-    return list(enumerate(keys[:MOST_PICTURES - 1], 2))
+    pictures = [(key, items[key]["file"]) for key in keys]
+    for n in range(MOST_ANGLES - 1):
+        pictures += [(key, items[key]["more"][n]) for key in keys if len(items[key].get("more", [])) > n]
+    return [(n, key, file) for n, (key, file) in enumerate(pictures[:MOST_PICTURES - 1], 2)]
 
 
 def take_by_id(pr, tid):
@@ -371,7 +518,10 @@ def take_by_id(pr, tid):
 def take_prompt(pr, t):
     p, at, shots = pr["project"], 0, []
     items, linked = library()["assets"], cast(pr)
-    pictures = {key: "@image_%d" % n for n, key in references(pr, t)}
+    numbers = {}
+    for n, key, _ in references(pr, t):
+        numbers.setdefault(key, []).append("@image_%d" % n)
+    pictures = {key: " and ".join([", ".join(x[:-1]), x[-1]] if len(x) > 1 else x) for key, x in numbers.items()}
     for n, s in enumerate(t["scenes"], 1):
         place = linked[s["id"]]["place"]
         where = ", in %s (%s)" % (items[place]["name"] or "the place", pictures[place]) if place in pictures else ""
@@ -383,12 +533,14 @@ def take_prompt(pr, t):
         name, about = items[key]["name"] or "The place", items[key]["about"]
         if key.startswith("place:"):
             if key in pictures:
-                known.append("%s: the place in %s. Keep its layout, furniture and colors in every shot there; only the light "
-                             "and the time of day change. %s" % (name, pictures[key], about))
+                known.append("%s: the place in %s%s. Keep its layout, furniture and colors in every shot there; only the light "
+                             "and the time of day change. %s" % (name, pictures[key], ", which show the same place from different angles" if len(numbers[key]) > 1 else "", about))
         elif key in pictures:
             known.append("%s: the person in %s, with the same face and hair in every shot. %s" % (name, pictures[key], about))
         elif about:
             known.append("%s: %s" % (name, about))
+    words = "\n".join(s["title"] + "\n" + s["prompt"] for s in t["scenes"])
+    known += ["%s is the main character." % n for n in lead_names(pr) if scenario.mentions(n, words)]
     # Scenarios often put a name before each spoken line. Older texts say it in the sentence.
     speakers = {x.lower() for s in t["scenes"] for x in scenario.SPEAKER.findall(s["prompt"])}
     if speakers:
@@ -434,7 +586,7 @@ def signature(pr, key):
         parts = [p["aspect"], p["look"], p["character"]]
     elif kind == "draft":
         parts = [take_prompt(pr, take_by_id(pr, tid)), a.get("character", {}).get("file")]
-        parts += [library()["assets"][k]["file"] for _, k in references(pr, take_by_id(pr, tid))]
+        parts += [f for _, _, f in references(pr, take_by_id(pr, tid))]
     elif kind == "person":
         parts = [a[key].get("about")]
     elif kind == "final":
@@ -460,14 +612,16 @@ def view(pr):
             assets[key]["outdated"] = bool(a.get("file")) and not a.get("own") and signature(pr, key) not in (a.get("made_from"), a.get("accepted"))
             assets[key]["versions"] = versions(pr, key)
             assets[key]["expires"], assets[key]["again"] = a.get("expires"), bool(a.get("draft_id"))
-        projects = [{"id": x["id"], "title": x["project"]["title"], "film": bool(x["assets"].get("film", {}).get("file")),
+        projects = [{"id": x["id"], "title": x["project"]["title"], "series": x["series"], "film": bool(x["assets"].get("film", {}).get("file")),
                      "busy": any(a.get("status") == "working" for a in x["assets"].values())} for x in state["projects"]]
         done = finished(pr)
         if done:
             done = {"file": done["file"], "seconds": seconds_of(done["file"]), "heard": pr.get("heard") == done["sound"]}
-        shelf = [dict({k: a.get(k) for k in ("name", "about", "status", "error", "file", "mode", "own")}, key=key)
-                 for key, a in library()["assets"].items()]
-        return {"library": shelf, "cast": cast(pr), "finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
+        items = [dict({k: a.get(k) for k in ("name", "about", "status", "error", "file", "mode", "own", "only")}, key=key, more=a.get("more", []))
+                 for key, a in shelf(pr).items()]
+        return {"library": items, "most_angles": MOST_ANGLES, "all_series": state["series"], "series": pr["series"],
+                "lead": pr.get("lead") if pr.get("lead") in library()["assets"] else "", "questions": questions(pr),
+                "cast": cast(pr), "finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
                 "post": clean_post(pr.get("post", {})), "old_post": "old_post" in pr,
                 "post_limits": dict(finish.POST_LIMITS, hashtags=finish.INSTAGRAM_HASHTAGS),
                 "claude": bool(read_key("anthropic")),
@@ -783,16 +937,24 @@ def portrait(owner, key, target, about, look, aspect):
         raw.unlink()
 
 
+def forget_lead(pr):
+    """The video has a new main character, so the page asks again whether they stay."""
+    pr.pop("lead", None)
+    pr.pop("lead_names", None)
+
+
 def make_character(pr, key, target):
     with lock:
         p = dict(pr["project"])
     portrait(pr, key, target, p["character"], p["look"], p["aspect"])
-
-
-def make_person(shelf, key, target):
     with lock:
-        item = dict(shelf["assets"][key])
-    portrait(shelf, key, target, item["about"], item.get("look") or "", "9:16")
+        forget_lead(pr)
+
+
+def make_person(owner, key, target):
+    with lock:
+        item = dict(owner["assets"][key])
+    portrait(owner, key, target, item["about"], item.get("look") or "", "9:16")
 
 
 def make_draft(pr, key, target):
@@ -803,7 +965,7 @@ def make_draft(pr, key, target):
         # After a restart the pending request may be older than the current storyboard.
         seconds = pr["assets"][key].setdefault("next_seconds", seconds)
         shown = [s["id"] for s in t["scenes"]] if seconds == t["seconds"] else None
-        extra = [library()["assets"][k]["file"] for _, k in references(pr, t)]
+        extra = [f for _, _, f in references(pr, t)]
     if not hero.get("file") or (hero.get("mode") != mode() and not hero.get("own")):
         raise Problem("Make or add the main character first, so that every scene shows the same person.")
     if mode() == "practice":
@@ -1200,44 +1362,63 @@ def use_own_picture(pr, raw):
         if pr["assets"].get("character", {}).get("status") == "working":
             raise Problem("The character is still being made. Wait for it, then add your picture.")
         pr["assets"]["character"] = {"status": "ready", "file": name, "own": True, "mode": mode()}
+        forget_lead(pr)
         save_state()
 
 
-def use_library_picture(key, title, raw):
-    """key = an item of the library, or "place" or "person" for a new one called title."""
+def use_library_picture(pr, key, title, raw, angle):
+    """key = an item of the library, or "place" or "person" for a new one called title.
+    angle = one more picture of a place, instead of a new first one."""
     name = "%s-%s-%d.jpg" % (key.replace(":", "-"), os.urandom(2).hex(), time.time() * 1000)
     if not re.fullmatch(r"(person|place)(:[a-z0-9]+)?", key):
         raise Problem("Unknown item.")
     save_picture(raw, name)
     with lock:
         if ":" not in key:
-            key = add_to_library(key, title)
-        item = library()["assets"].get(key)
+            key = add_to_library(pr, key, title)
+        item = shelf(pr).get(key)
         if not item or item["status"] == "working":
             raise Problem("Its picture is being made right now, or it was removed. Reload the page.")
-        item.update(status="ready", file=name, own=True, mode=mode(), error=None)
+        if angle and key.startswith("place:") and item.get("file"):
+            if len(item.get("more", [])) >= MOST_ANGLES - 1:
+                raise Problem("A place can have %d pictures." % MOST_ANGLES)
+            item.setdefault("more", []).append(name)
+        else:
+            item.update(status="ready", file=name, own=True, mode=mode(), error=None)
         save_state()
+
+
+def make_avatar(pr, key):
+    item = library()["assets"][key]
+    if not item["about"].strip():
+        raise Problem("Describe %s first." % (item["name"] or "this person"))
+    item.update(status="working", error=None, look=pr["project"]["look"])
+    pool.submit(work, library(), key)
 
 
 def change_library(pr, body):
     action, key = body.get("action"), str(body.get("key"))
     if action == "add" and body.get("kind") in ("person", "place"):
-        add_to_library(body["kind"])
+        add_to_library(pr, body["kind"])
         return save_state()
-    item = library()["assets"].get(key)
+    item = shelf(pr).get(key)
     if not item:
         raise Problem("This was removed. Reload the page.")
     if action == "edit":
         item.update(name=str(body.get("name") or "")[:60], about=str(body.get("about") or "")[:1000])
+    elif action == "keep":  # somebody who was only in this video
+        item.pop("only", None)
     elif item["status"] == "working":
         raise Problem("Its picture is being made right now. Wait for it.")
     elif action == "remove":  # the picture stays in the media folder
         del library()["assets"][key]
+    elif action == "remove-angle":
+        files = [item.get("file")] + item.get("more", [])
+        if body.get("file") in files and len(files) > 1:
+            files.remove(body["file"])
+            item["file"], item["more"] = files[0], files[1:]
     elif action == "make" and key.startswith("person:"):
-        if not item["about"].strip():
-            raise Problem("Describe %s first." % (item["name"] or "this person"))
-        item.update(status="working", error=None, look=pr["project"]["look"])
-        pool.submit(work, library(), key)
+        make_avatar(pr, key)
     else:
         raise Problem("Unknown step.")
     save_state()
@@ -1245,17 +1426,23 @@ def change_library(pr, body):
 
 def use_scenario(pr, text, new):
     """Replaces the scenes of a video, or makes a new video with the same main character."""
-    found = scenario.read(text, pr["project"]["length"], read_key("anthropic"))
+    found, people = scenario.read(text, pr["project"]["length"], read_key("anthropic")), []
+    if read_key("anthropic"):
+        with lock:
+            known = [a["name"] for k, a in shelf(pr).items() if k.startswith("person:") and a["name"] != NAMELESS
+                     and not (new and a.get("only"))]
+            known += [n for n in lead_names(pr) if n not in known]
+        try:
+            people = scenario.people_with_claude(read_key("anthropic"), found["scenes"], known, pr["project"]["character"])
+        except Problem as e:  # the scenario itself is fine; people with lines are still found by their names
+            print("Claude could not look for new people: %s" % e)
     with lock:
         if new:
             pr = new_project(pr)
             pr.pop("cover", None)
         for s in found["scenes"]:
             s["place"] = "auto"
-        names = {a["name"].strip().lower() for k, a in library()["assets"].items() if k.startswith("person:")}
-        for name in found["people"]:
-            if name.lower() not in names:
-                add_to_library("person", name)
+        pr["found"] = people
         length = sum(s["seconds"] for s in found["scenes"])
         set_project(pr, dict(pr["project"], scenes=found["scenes"], length=length, split="auto", aspect=found["aspect"],
                              caption=found["caption"], title=found["title"] or ("New scenario" if new else pr["project"]["title"])))
@@ -1388,7 +1575,7 @@ class Handler(BaseHTTPRequestHandler):
                 if path == "/api/upload":
                     use_own_picture(pr, raw)
                 else:
-                    use_library_picture(query.get("key", [""])[0], query.get("name", [""])[0], raw)
+                    use_library_picture(pr, query.get("key", [""])[0], query.get("name", [""])[0], raw, "angle" in query)
                 return self.reply(200, view(pr))
             body = json.loads(raw)
             if path == "/api/project":
@@ -1401,7 +1588,23 @@ class Handler(BaseHTTPRequestHandler):
                     save_state()
             elif path == "/api/projects":
                 with lock:
-                    pr = new_project(pr if body.get("copy") else None)
+                    pr = new_project(pr, bool(body.get("copy")))
+                    save_state()
+            elif path == "/api/series":
+                title = str(body.get("title") or "").strip()[:80]
+                with lock:
+                    if body.get("new"):
+                        pr = new_project(series=add_series(title or "New series"))
+                    elif title:
+                        next(x for x in state["series"] if x["id"] == pr["series"])["title"] = title
+                    save_state()
+            elif path == "/api/answer":
+                with lock:
+                    answer(pr, body)
+                    save_state()
+            elif path == "/api/lead":
+                with lock:
+                    use_lead(pr, str(body.get("key")))
                     save_state()
             elif path == "/api/script":
                 pr = use_scenario(pr, str(body.get("text", "")), bool(body.get("new")))
@@ -1460,6 +1663,7 @@ if __name__ == "__main__":
                     used = 0
                 used += s["seconds"]
         settle(item)
+    start_first_series()
     add_waiting_videos()
     try:
         find_old_drafts()

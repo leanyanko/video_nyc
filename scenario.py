@@ -13,6 +13,7 @@ CAPTION = re.compile(r"^\W*(?:end|final|closing)\s+(?:caption|title|card|text)\s
 SPEAKER = re.compile(r"^\W*([^\W\d_][\w'’.-]*(?: [^\W\d_][\w'’.-]*)?)\s*(?:\([^)]*\))?\s*:\s*[\"“«]", re.M)
 NOT_A_NAME = {"voiceover", "voice over", "vo", "v.o.", "narrator", "her", "him", "she", "he", "me", "i", "them", "they",
               "caption", "text", "title", "on screen", "end caption", "says"}
+NOT_NAMES = re.compile(r"(?:she|he|her|him|they|i|it|we|you|then|and)\b|.*\b(?:says|said|asks|adds|whispers|shouts|sighs|reads|voiceover)$", re.I)
 SAME_PLACE = re.compile(r"close.?up|montage|insert|same|later|continu", re.I)
 
 
@@ -114,6 +115,40 @@ def split_with_claude(key, text, length):
                            "lines": s["text"].split("\n")} for s in got["scenes"]]
 
 
+def speakers(text):
+    """Names of the people who have lines, as in Dana: "Hi"."""
+    names = [n.title() for n in SPEAKER.findall(text) if n.lower() not in NOT_A_NAME and not NOT_NAMES.match(n)]
+    return list(dict.fromkeys(names))
+
+
+def mentions(name, text):
+    return bool(name.strip()) and bool(re.search(r"(?<!\w)%s(?!\w)" % re.escape(name.strip()), text, re.I))
+
+
+PEOPLE = {
+    "type": "object", "additionalProperties": False, "required": ["people"],
+    "properties": {"people": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False, "required": ["name", "look"],
+        "properties": {"name": {"type": "string", "description": "Exactly as the scenario calls them"},
+                       "look": {"type": "string", "description": "One or two sentences"}}}}},
+}
+
+
+def people_with_claude(key, scenes, known, lead):
+    """[{"name", "about"}] of the people in these scenes who are not known yet, also those who say nothing."""
+    text = "\n\n".join(s["title"] + "\n" + s["prompt"] for s in scenes)
+    got = ask_json(key, (
+        "Below are the scenes of a short video, a description of its main character, and the people who are already known.\n\n"
+        "<scenes>\n%s\n</scenes>\n\n<main_character>\n%s\n</main_character>\n\n<known>\n%s\n</known>\n\n"
+        "List every other person who is seen on screen and matters to the story, whether or not they speak. Use the name "
+        "the scenes use, or the role if there is no name, such as: the landlord. Leave out the main character, also when "
+        "the scenes call them she, he, her or him, and leave out known people, passers-by, crowds, and people who are only "
+        "talked about or heard on the phone. For each, describe how they look for a casting picture: age, hair, build and clothes. Keep "
+        "to what the scenes say and choose the rest so that it suits the story. The list may be empty."
+        % (text[:30000], lead or "(not described)", ", ".join(known) or "(nobody)")), PEOPLE)
+    return [{"name": p["name"].strip()[:60], "about": p["look"].strip()[:1000]} for p in got["people"][:12] if mentions(p["name"], text)]
+
+
 def read(text, length=LONGEST, claude_key=""):
     """{"title", "scenes": [{"title", "seconds", "prompt", "place", "people"}], "caption", "aspect", "people"}
     Here "place" and "people" are names, as they stand in the text."""
@@ -144,10 +179,7 @@ def read(text, length=LONGEST, claude_key=""):
                           % (s["title"], seconds, SHORTEST, LONGEST))
         out.append({"title": s["title"], "seconds": seconds, "prompt": "\n".join(kept) or s["title"]})
     whole = "\n".join(s["prompt"] for s in out)
-    people = []
-    for name in SPEAKER.findall(whole):
-        if name.lower() not in NOT_A_NAME and name.title() not in people:
-            people.append(name.title())
+    people = speakers(whole)
     place = ""
     for s in out:
         s["people"] = [n for n in people if re.search(r"\b%s\b" % re.escape(n), s["prompt"], re.I)]
