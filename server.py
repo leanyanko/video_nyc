@@ -1,0 +1,913 @@
+"""One Minute: turns a storyboard into a single joined video.
+
+Runs on your own computer at http://127.0.0.1:8632. Python 3.9+, no packages
+needed except an ffmpeg binary (start.command fetches one if it is missing).
+"""
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+DATA = Path(os.environ.get("ONE_MINUTE_DATA", HERE / "data"))
+MEDIA = DATA / "media"
+STATE_FILE = DATA / "state.json"
+PORT = int(os.environ.get("PORT", "8632"))
+TESTING = "TEST_SERVICE" in os.environ  # points both services at a local stand-in
+KLING = os.environ.get("TEST_SERVICE", "https://api-singapore.klingai.com")
+FAL = os.environ.get("TEST_SERVICE", "https://queue.fal.run")
+
+# Both services run the same video model, Kling 4.5 Preview.
+# Prices are dollars from each service's own pages, December 2026. Video is per second.
+SERVICES = {
+    "kling": {"name": "Kling", "prices": {"draft": 0.066, "final": 0.246, "character": 0.063}},
+    "fal": {"name": "fal.ai", "prices": {"draft": 0.066, "final": 0.246, "character": 0.02}},
+}
+PICTURE_MODEL = "fal-ai/flux-2"  # these three are fal.ai's names; Kling's are in submit()
+DRAFT_MODEL = "kling/v4.5-preview/reference-to-video"
+FINAL_MODEL = "kling/v4.5-preview/draft-to-video"
+LONGEST_TAKE = 45  # seconds the model can make in one go
+SHAPES = {"9:16": (9, 16), "16:9": (16, 9)}
+
+lock = threading.RLock()
+pool = ThreadPoolExecutor(max_workers=32)  # these mostly wait for the video service
+encoding = threading.Semaphore(2)  # but only two ffmpeg jobs at a time
+
+
+class Problem(Exception):
+    """An error worth showing to the person as it is."""
+
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code
+
+
+# ---------- state ----------
+
+def load_state():
+    """state = {"service": ..., "projects": [{"id", "rev", "project", "assets"}, ...]}
+    A project's "rev" goes up with every edit, so that two open tabs can't undo each other."""
+    if not STATE_FILE.exists():
+        project = json.loads((HERE / "example.json").read_text("utf-8"))
+        return {"projects": [{"id": "first", "rev": 1, "project": project, "assets": {}}]}
+    saved = json.loads(STATE_FILE.read_text("utf-8"))
+    if "projects" not in saved:
+        # Before December 28, 2026 the app held a single project. Keep its file as a backup.
+        backup = DATA / "state-before-projects.json"
+        if not backup.exists():
+            shutil.copy2(STATE_FILE, backup)
+        saved = {"service": saved.get("service"), "projects": [
+            {"id": "first", "rev": 1, "project": saved["project"], "assets": saved["assets"]}]}
+    return saved
+
+
+def add_waiting_videos():
+    """Adds each file in the "add-videos" folder as a new video, once. A file holds
+    {"project": {...}, "character_from": id of the video whose picture it uses}."""
+    for f in sorted((HERE / "add-videos").glob("*.json")):
+        item = json.loads(f.read_text("utf-8"))
+        source = next((pr for pr in state["projects"] if pr["id"] == item.get("character_from")), None)
+        pr = new_project(source)
+        set_project(pr, item["project"])
+        save_state()
+        kept = HERE / "saved-scripts"
+        kept.mkdir(exist_ok=True)
+        f.replace(kept / f.name)
+        print("Added the video “%s”." % pr["project"]["title"])
+
+
+def find_project(pid):
+    for pr in state["projects"]:
+        if pr["id"] == pid:
+            return pr
+    raise Problem("The app was updated or this video is gone. Reload the page.")
+
+
+def new_project(source=None):
+    """An empty video, or one that starts with another's script and character."""
+    if source:
+        project = json.loads(json.dumps(source["project"]))
+        project["title"] = (project["title"] + " (copy)")[:120]
+        hero = source["assets"].get("character", {})
+        keep = {k: v for k, v in hero.items() if k in ("file", "own", "mode", "made_from")}
+        assets = {"character": dict(keep, status="ready", error=None)} if hero.get("file") else {}
+    else:
+        project, assets = {"title": "Untitled video", "scenes": [{"title": "Scene 1", "seconds": 8}]}, {}
+    pr = {"id": os.urandom(4).hex(), "rev": 1, "project": clean_project(project), "assets": assets}
+    settle(pr)
+    state["projects"].append(pr)
+    return pr
+
+
+def set_project(pr, project):
+    pr["project"] = clean_project(project)
+    settle(pr)
+    pr["rev"] += 1
+
+
+def save_state():
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), "utf-8")
+    tmp.replace(STATE_FILE)
+
+
+def key_file(service):
+    return DATA / ("key-" + service)
+
+
+def read_key(service):
+    f = key_file(service)
+    return f.read_text().strip() if f.exists() else ""
+
+
+def service():
+    return state.get("service") if state.get("service") in SERVICES else "kling"
+
+
+def mode():
+    return "real" if read_key(service()) else "practice"
+
+
+def clean_project(p):
+    def text(value, limit):
+        return str(value or "")[:limit]
+    scenes, seen = [], set()
+    for s in list(p.get("scenes") or [])[:30]:
+        sid = re.sub(r"[^a-z0-9]", "", str(s.get("id", "")).lower())[:12]
+        if not sid or sid in seen:
+            sid = os.urandom(4).hex()
+        seen.add(sid)
+        try:
+            seconds = int(s.get("seconds", 8))
+        except (TypeError, ValueError):
+            seconds = 8
+        scenes.append({
+            "id": sid, "title": text(s.get("title"), 120),
+            "prompt": text(s.get("prompt"), 3000),
+            "seconds": max(3, min(LONGEST_TAKE, seconds)),
+            "cut": bool(s.get("cut")),
+        })
+    try:
+        length = int(p["length"])
+    except (KeyError, TypeError, ValueError):
+        length = sum(s["seconds"] for s in scenes) if len(scenes) > 1 else LONGEST_TAKE
+    return {
+        "title": text(p.get("title"), 120), "look": text(p.get("look"), 1500),
+        "character": text(p.get("character"), 1500),
+        "aspect": p.get("aspect") if p.get("aspect") in ("9:16", "16:9") else "9:16",
+        "scenes": scenes, "length": max(5, min(300, length)),
+        "split": p.get("split") if p.get("split") in ("auto", "manual") else "manual" if any(s["cut"] for s in scenes) else "auto",
+    }
+
+
+def takes(pr):
+    """Neighbouring scenes are filmed together in one take, because the model
+    keeps people and places steady within a take. A take is named after its
+    first scene. pr["starts"] lists the scenes that begin a take; see settle()."""
+    out = []
+    for s in pr["project"]["scenes"]:
+        if not out or s["id"] in pr["starts"]:
+            out.append({"id": s["id"], "seconds": 0, "scenes": []})
+        out[-1]["scenes"].append(s)
+        out[-1]["seconds"] += s["seconds"]
+    return out
+
+
+def settle(pr):
+    """Decides where takes begin. Up to 45 seconds is one take, unless the person
+    chose the parts themselves. Anything longer is split by best_split()."""
+    p, before = pr["project"], pr.get("starts") or []
+    filmed = any(k.startswith("draft:") and (a.get("file") or a.get("status") == "working")
+                 for k, a in pr["assets"].items())
+    segments = []
+    for s in p["scenes"]:
+        if not segments or (p["split"] == "manual" and s["cut"]):
+            segments.append([])
+        segments[-1].append(s)
+    starts = []
+    for seg in segments:
+        ids = [s["id"] for s in seg]
+        cuts = [ids.index(x) for x in before if x in ids[1:]]
+        # Once something is filmed, keep the parts as they were if they still fit,
+        # so that a small change does not make every finished draft useless.
+        if not (filmed and cuts and len(cuts) + 1 == fewest_parts(seg) and fits(seg, cuts)):
+            cuts = best_split(seg)
+        starts += [ids[0]] + [ids[c] for c in cuts]
+    pr["starts"] = starts
+
+
+def fits(scenes, cuts):
+    edges = [0] + sorted(cuts) + [len(scenes)]
+    return all(sum(s["seconds"] for s in scenes[a:b]) <= LONGEST_TAKE for a, b in zip(edges, edges[1:]))
+
+
+def fewest_parts(scenes):
+    parts, room = 1, LONGEST_TAKE
+    for s in scenes:
+        if s["seconds"] > room:
+            parts, room = parts + 1, LONGEST_TAKE
+        room -= s["seconds"]
+    return parts
+
+
+def best_split(scenes):
+    """Where to cut a script that is too long for one take. Every cut risks small
+    differences in things and places, so: as few parts as possible, cuts where the
+    two neighbouring scenes have least in common, and parts of similar length."""
+    count, n = fewest_parts(scenes), len(scenes)
+    if count == 1:
+        return []
+    words = [set(re.findall(r"\w{4,}", (s["title"] + " " + s["prompt"]).lower())) for s in scenes]
+    everywhere = {w for w in set().union(*words) if sum(w in x for x in words) > n / 2}
+    words = [w - everywhere for w in words]
+
+    def shared(i):
+        a, b = words[i - 1], words[i]
+        return len(a & b) / max(1, min(len(a), len(b)))
+    most = max(shared(i) for i in range(1, n)) or 1
+    ideal = sum(s["seconds"] for s in scenes) / count
+    best = {(0, 0): (0, [])}  # (scenes used, parts used) -> (cost, cuts)
+    for end in range(1, n + 1):
+        for part in range(1, count + 1):
+            options = []
+            for start in range(end):
+                length = sum(s["seconds"] for s in scenes[start:end])
+                if length <= LONGEST_TAKE and (start, part - 1) in best:
+                    cost, cuts = best[(start, part - 1)]
+                    cost += 2 * ((length - ideal) / ideal) ** 2 + (shared(start) / most if start else 0)
+                    options.append((cost, cuts + ([start] if start else [])))
+            if options:
+                best[(end, part)] = min(options)
+    return best[(n, count)][1]
+
+
+def take_by_id(pr, tid):
+    for t in takes(pr):
+        if t["id"] == tid:
+            return t
+    raise Problem("That part no longer exists.")
+
+
+def take_prompt(pr, t):
+    p, at, shots = pr["project"], 0, []
+    for n, s in enumerate(t["scenes"], 1):
+        shots.append("Shot %d, %d–%d s: %s" % (n, at, at + s["seconds"], s["prompt"] or s["title"]))
+        at += s["seconds"]
+    joined = "%d shots joined by hard cuts" % len(shots) if len(shots) > 1 else "one shot, no cuts"
+    return "\n".join([
+        "A %d-second %s film sequence, %s." % (at, p["aspect"], joined),
+        "Main character: the person in @image_1, with the same face, hair and clothes in every shot. " + p["character"],
+    ] + shots + ["Look: " + p["look"],
+                 "Audio: natural sound, and only the dialogue written in quotes. No subtitles, no captions, no on-screen text."])
+
+
+def best_file(pr, t):
+    """The 1080p version if it belongs to the current draft, else the draft."""
+    a = pr["assets"]
+    final, draft = a.get("final:" + t["id"], {}), a.get("draft:" + t["id"], {})
+    if final.get("file") and final.get("made_from") == signature(pr, "final:" + t["id"]):
+        return final
+    return draft
+
+
+def signature(pr, key):
+    """Fingerprint of everything a result was made from, to spot outdated ones."""
+    p, a = pr["project"], pr["assets"]
+    kind, _, tid = key.partition(":")
+    if kind == "character":
+        parts = [p["aspect"], p["look"], p["character"]]
+    elif kind == "draft":
+        parts = [take_prompt(pr, take_by_id(pr, tid)), a.get("character", {}).get("file")]
+    elif kind == "final":
+        parts = [a.get("draft:" + tid, {}).get("file")]
+    else:
+        parts = [p["aspect"]] + [[t["seconds"], best_file(pr, t).get("file")] for t in takes(pr)]
+    return hashlib.sha256(json.dumps([mode()] + parts).encode()).hexdigest()[:16]
+
+
+def view(pr):
+    with lock:
+        ids = {t["id"] for t in takes(pr)}
+        assets = {}
+        for key, a in pr["assets"].items():
+            tid = key.partition(":")[2]
+            if tid and tid not in ids:
+                continue
+            assets[key] = {k: a.get(k) for k in ("status", "error", "file", "mode", "own", "quality")}
+            assets[key]["outdated"] = bool(a.get("file")) and not a.get("own") and a.get("made_from") != signature(pr, key)
+        projects = [{"id": x["id"], "title": x["project"]["title"], "film": bool(x["assets"].get("film", {}).get("file")),
+                     "busy": any(a.get("status") == "working" for a in x["assets"].values())} for x in state["projects"]]
+        return {"id": pr["id"], "rev": pr["rev"], "projects": projects, "project": pr["project"], "starts": pr["starts"], "assets": assets, "mode": mode(),
+                "prices": SERVICES[service()]["prices"], "service": service(),
+                "keys": [n for n in SERVICES if read_key(n)], "longest": LONGEST_TAKE}
+
+
+# ---------- the video services ----------
+
+def call(name, url, body=None, tries=1):
+    """One request to a service. Raises Problem with a plain explanation."""
+    title = SERVICES[name]["name"]
+    if urllib.parse.urlsplit(url).netloc != urllib.parse.urlsplit(KLING if name == "kling" else FAL).netloc:
+        raise Problem("%s answered with an unexpected address." % title)
+    data = json.dumps(body).encode() if body is not None else None
+    scheme = "Bearer " if name == "kling" else "Key "
+    for attempt in range(tries):
+        req = urllib.request.Request(url, data=data, headers={
+            "Authorization": scheme + read_key(name), "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                answer, status = json.loads(r.read()), 200
+        except urllib.error.HTTPError as e:
+            raw, status = e.read().decode("utf-8", "replace"), e.code
+            try:
+                answer = json.loads(raw)
+            except ValueError:
+                answer = {"message": raw[:400]}
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            if attempt + 1 == tries:
+                raise Problem("Could not reach %s: %s" % (title, e))
+            time.sleep(3)
+            continue
+        if not isinstance(answer, dict):
+            answer = {"message": str(answer)[:400]}
+        code = answer.get("code") if name == "kling" else 0
+        if status == 200 and not code:
+            return answer
+        busy = code in (1302, 1303) or (status == 429 and name == "fal")
+        if (busy or status >= 500) and attempt + 1 < tries:
+            time.sleep(5)
+            continue
+        detail = str(answer.get("message") or answer.get("detail") or answer)[:400]
+        if code == 1103:
+            raise Problem("Kling says this account cannot use this model through its API. Kling 4.5 Preview is open "
+                          "to selected developers only for now. You can switch to fal.ai under “Video service”.", 403)
+        if code in (1100, 1101, 1102) or (name == "fal" and status in (402, 403)):
+            raise Problem("%s refused the request. The account may be out of credit. %s" % (title, detail), 402)
+        if status == 401:
+            raise Problem("%s did not accept the key. Check it and paste it again." % title, 401)
+        if busy:
+            raise Problem("%s is already making as many videos as your account allows. Try again soon." % title, 429)
+        raise Problem("%s answered with error %s: %s" % (title, code or status, detail), status if status != 200 else 422)
+
+
+def write_key(name, key):
+    key_file(name).unlink(missing_ok=True)
+    if key:
+        with os.fdopen(os.open(key_file(name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            f.write(key)
+
+
+def check_key(name):
+    """Says in words whether the saved key works, without ordering anything."""
+    if name == "fal":
+        return "Key saved, but not checked. Making the main character will show whether it works."
+    now = int(time.time() * 1000)
+    try:
+        # Kling's usage report is free to ask for.
+        r = call(name, KLING + "/account/costs?start_time=%d&end_time=%d" % (now - 30 * 86400000, now), tries=2)
+    except Problem as e:
+        if e.code == 401:
+            raise
+        return "Key saved, but the check did not finish, so I can't say whether it works. %s" % e
+    packs = [p for p in (r.get("data") or {}).get("resource_pack_subscribe_infos") or [] if p.get("status") == "online"]
+    credit = ("Active packs: " + ", ".join("%s (%s units left)" % (p.get("resource_pack_name"), p.get("remaining_quantity"))
+                                           for p in packs) + "." if packs else
+              "It has no active prepaid pack. Kling does not report a cash balance here.")
+    return ("Kling accepts this key. %s Kling has no free way to ask whether the account may use 4.5 Preview, "
+            "so only a draft can show that." % credit)
+
+
+def submit(name, kind, job):
+    """Orders one picture or video. Returns what is needed to ask for it later."""
+    if name == "fal":
+        model = {"character": PICTURE_MODEL, "draft": DRAFT_MODEL, "final": FINAL_MODEL}[kind]
+        body = {
+            "character": lambda: {"prompt": job["prompt"], "output_format": "jpeg",
+                                  "image_size": {"width": job["size"][0], "height": job["size"][1]}},
+            "draft": lambda: {"prompt": job["prompt"], "duration": job["seconds"], "resolution": "480p",
+                              "aspect_ratio": job["aspect"], "image_urls": ["data:image/jpeg;base64," + job["image"]]},
+            "final": lambda: {"draft_id": job["draft_id"]},
+        }[kind]()
+        r = call(name, FAL + "/" + model, body)
+        return {"service": name, "status": r["status_url"], "response": r["response_url"]}
+
+    prompt = {"type": "prompt", "text": job.get("prompt")}
+    if kind == "character":
+        path, body = "/image-generation/kling-4.0", {"contents": [prompt], "settings": {
+            "result_type": "single", "n": 1, "resolution": "2k", "aspect_ratio": job["aspect"]}}
+    elif kind == "draft":
+        path, body = "/image-to-video/kling-4.5-preview", {
+            "contents": [prompt, {"type": "refer_image", "id": "image_1", "url": job["image"]}],
+            "settings": {"resolution": "480p", "aspect_ratio": job["aspect"], "duration": job["seconds"]}}
+    else:
+        path, body = "/draft-to-video/kling-4.5-preview", {
+            "draft_id": job["draft_id"], "settings": {"resolution": "1080p"}}
+    try:
+        r = order(KLING + path, body)
+    except Problem as e:
+        # Kling's page allows Base64 but does not say whether it wants the data: prefix.
+        # A refused order costs nothing, so try the other spelling once.
+        if kind != "draft" or e.code != 400:
+            raise
+        body["contents"][1]["url"] = "data:image/jpeg;base64," + job["image"]
+        r = order(KLING + path, body)
+    return {"service": name, "task": str(r["data"]["id"])}
+
+
+def order(url, body):
+    """Kling limits how many videos an account makes at once, so wait for a turn."""
+    deadline = time.time() + 3 * 60 * 60
+    while True:
+        try:
+            return call("kling", url, body)
+        except Problem as e:
+            if e.code != 429 or time.time() > deadline:
+                raise
+        time.sleep(0.3 if TESTING else 20)
+
+
+def check(pending):
+    """None while it is being made, then {"url", "draft_id", "expires"}."""
+    name = pending["service"]
+    if name == "fal":
+        s = call(name, pending["status"], tries=20)
+        if s.get("status") != "COMPLETED":
+            return None
+        if s.get("error"):
+            raise Problem("The model could not make this: %s" % s["error"], 422)
+        r = call(name, pending["response"], tries=5)
+        media = r["video"] if "video" in r else r["images"][0]
+        return {"url": media["url"], "draft_id": r.get("draft_id"), "expires": r.get("draft_expires_at")}
+    r = call(name, KLING + "/tasks?task_ids=" + urllib.parse.quote(pending["task"], safe=""), tries=20)
+    task = (r.get("data") or [{}])[0]
+    if task.get("status") == "failed":
+        raise Problem("The model could not make this: %s" % (task.get("message") or "no reason given"), 422)
+    if task.get("status") != "succeeded":
+        return None
+    out = task["outputs"][0]
+    return {"url": out["url"], "draft_id": out.get("id"), "expires": out.get("expires_at")}
+
+
+def run(pr, key, name, job):
+    """Order once, remember the order, then wait. A restart or a second try
+    after a lost connection picks up the same order, so it is paid for once."""
+    with lock:
+        pending = pr["assets"][key].get("pending")
+    if not pending:
+        pending = submit(name, key.partition(":")[0], job)
+        with lock:
+            pr["assets"][key]["pending"] = pending
+            save_state()
+    deadline = time.time() + 60 * 60
+    try:
+        while time.time() < deadline:
+            result = check(pending)
+            if result:
+                return dict(result, service=pending["service"])
+            time.sleep(0.2 if TESTING else 5)
+    except Problem as e:
+        if e.code in (400, 404, 410, 422):  # finished without a result, so a new try must be a new order
+            with lock:
+                pr["assets"][key].pop("pending", None)
+        raise
+    raise Problem("This is taking more than an hour. Press the button again to keep waiting for it.")
+
+
+def download(url, target):
+    if urllib.parse.urlsplit(url).scheme != "https" and not TESTING:
+        raise Problem("The video service gave an unsafe download address.")
+    tmp = target.with_suffix(".part")
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as r, open(tmp, "wb") as f:
+                shutil.copyfileobj(r, f)
+            tmp.replace(target)
+            return
+        except (urllib.error.URLError, OSError) as e:
+            if attempt == 3:
+                raise Problem("The result was made but could not be downloaded: %s" % e)
+            time.sleep(2)
+
+
+def as_base64(path):
+    return base64.b64encode(path.read_bytes()).decode()
+
+
+# ---------- making things ----------
+
+def ffmpeg_path():
+    found = os.environ.get("FFMPEG") or shutil.which("ffmpeg")
+    if not found:
+        try:
+            import imageio_ffmpeg
+            found = imageio_ffmpeg.get_ffmpeg_exe()
+        except ImportError:
+            raise Problem("ffmpeg is missing. Start the app with start.command, which installs it.")
+    return found
+
+
+def ffmpeg(*args):
+    with encoding:
+        r = subprocess.run([ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-y"] + [str(a) for a in args],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if r.returncode:
+        raise Problem("ffmpeg failed: " + r.stderr.strip()[-400:])
+
+
+def has_audio(path):
+    r = subprocess.run([ffmpeg_path(), "-hide_banner", "-i", str(path)],
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+    return bool(re.search(r"Stream #.*Audio:", r.stderr))
+
+
+def practice_video(name, size, seconds, target):
+    hue = int(hashlib.md5(name.encode()).hexdigest(), 16) % 360
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=s=%dx%d:r=24:d=%d,hue=h=%d:s=0.6" % (size + (seconds, hue)),
+           "-f", "lavfi", "-i", "sine=f=%d:d=%d,volume=0.1" % (220 + hue, seconds),
+           "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", target)
+
+
+def frame_size(pr, short):
+    w, h = SHAPES[pr["project"]["aspect"]]
+    k = short / min(w, h)
+    return tuple(int(round(n * k / 2)) * 2 for n in (w, h))
+
+
+def make_character(pr, key, target):
+    with lock:
+        p, size = dict(pr["project"]), frame_size(pr, 720)
+    if mode() == "practice":
+        return ffmpeg("-f", "lavfi", "-i", "testsrc2=s=%dx%d,hue=s=0.3" % size, "-frames:v", 1, target)
+    result = run(pr, key, service(), {
+        "prompt": "Portrait of a film character, waist up, facing the camera, plain background, no text. %s\nLook: %s"
+                  % (p["character"], p["look"]), "aspect": p["aspect"], "size": size})
+    # Services return different sizes and formats; keep one plain JPG of the shape we need.
+    raw = target.with_suffix(".raw")
+    download(result["url"], raw)
+    try:
+        ffmpeg("-i", raw, "-frames:v", 1, "-vf", "scale='min(1536,iw)':-2", "-q:v", 2, target)
+    finally:
+        raw.unlink()
+
+
+def make_draft(pr, key, target):
+    with lock:
+        t = take_by_id(pr, key.partition(":")[2])
+        seconds, prompt, aspect = t["seconds"], take_prompt(pr, t), pr["project"]["aspect"]
+        hero, size = pr["assets"].get("character", {}), frame_size(pr, 480)
+        # After a restart the pending request may be older than the current storyboard.
+        seconds = pr["assets"][key].setdefault("next_seconds", seconds)
+    if not hero.get("file") or (hero.get("mode") != mode() and not hero.get("own")):
+        raise Problem("Make or add the main character first, so that every scene shows the same person.")
+    if mode() == "practice":
+        practice_video(key, size, seconds, target)
+        return {"draft_id": "practice", "seconds": seconds}
+    result = run(pr, key, service(), {"prompt": prompt, "image": as_base64(MEDIA / hero["file"]),
+                                      "seconds": seconds, "aspect": aspect})
+    download(result["url"], target)
+    return {"draft_id": result["draft_id"], "expires": result["expires"], "seconds": seconds,
+            "service": result["service"]}
+
+
+def make_final(pr, key, target):
+    with lock:
+        draft = dict(pr["assets"].get("draft:" + key.partition(":")[2], {}))
+        size = frame_size(pr, 1080)
+    if not draft.get("draft_id") or draft.get("mode") != mode():
+        raise Problem("Film a draft of this part first.")
+    if mode() == "practice":
+        practice_video(key.replace("final", "draft"), size, draft["seconds"], target)
+        return {"seconds": draft["seconds"]}
+    if draft.get("expires") and draft["expires"] < time.time() * 1000:
+        raise Problem("This draft is too old to turn into 1080p. Make a new draft.")
+    # Only the service that filmed the draft can turn it into 1080p.
+    if not read_key(draft["service"]):
+        raise Problem("This draft was made with %s. Add that key again, or make a new draft."
+                      % SERVICES[draft["service"]]["name"])
+    result = run(pr, key, draft["service"], {"draft_id": draft["draft_id"]})
+    download(result["url"], target)
+    return {"seconds": draft["seconds"]}
+
+
+def make_film(pr, key, target):
+    with lock:
+        parts = [(n, t["seconds"], dict(best_file(pr, t))) for n, t in enumerate(takes(pr), 1)]
+        sharp = all("final" in (f.get("file") or "") for _, _, f in parts)
+        w, h = frame_size(pr, 1080 if sharp else 720)
+    if not parts:
+        raise Problem("Add a scene first.")
+    inputs, chain, joined = [], [], ""
+    for i, (n, d, f) in enumerate(parts):
+        if not f.get("file") or f.get("mode") != mode():
+            raise Problem("Part %d is not filmed yet." % n)
+        if f["seconds"] != d:
+            raise Problem("Part %d is now %d seconds but was filmed as %d. Film it again." % (n, d, f["seconds"]))
+        path = MEDIA / f["file"]
+        inputs += ["-i", path]
+        # A take can come back a few frames short, so hold the last frame, then cut exactly.
+        chain.append("[%d:v]fps=24,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,"
+                     "format=yuv420p,tpad=stop_mode=clone:stop_duration=2,trim=duration=%d,setpts=PTS-STARTPTS[v%d]"
+                     % (i, w, h, w, h, d, i))
+        source = "[%d:a]" % i if has_audio(path) else "anullsrc=r=48000:cl=stereo,"
+        chain.append("%saresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=%d,"
+                     "asetpts=PTS-STARTPTS,afade=t=in:d=0.04,afade=t=out:st=%.2f:d=0.04[a%d]"
+                     % (source, d, d - 0.04, i))
+        joined += "[v%d][a%d]" % (i, i)
+    chain.append("%sconcat=n=%d:v=1:a=1[v][mix];[mix]loudnorm=I=-16:TP=-1.5,aresample=48000[a]" % (joined, len(parts)))
+    ffmpeg(*inputs, "-filter_complex", ";".join(chain), "-map", "[v]", "-map", "[a]", "-t", sum(d for _, d, _ in parts),
+           "-c:v", "libx264", "-preset", "fast", "-crf", 19, "-c:a", "aac", "-b:a", "192k",
+           "-movflags", "+faststart", target)
+    return {"quality": "1080p" if sharp else "Draft quality"}
+
+
+MAKERS = {"character": (make_character, "jpg"), "draft": (make_draft, "mp4"),
+          "final": (make_final, "mp4"), "film": (make_film, "mp4")}
+
+
+def work(pr, key):
+    kind = key.partition(":")[0]
+    maker, ext = MAKERS[kind]
+    try:
+        with lock:
+            a = pr["assets"][key]
+            made_from = a.setdefault("next_made_from", signature(pr, key))
+            made_mode = mode()
+        name = "%s-%s-%d.%s" % (key.replace(":", "-"), pr["id"], time.time() * 1000, ext)
+        extra = maker(pr, key, MEDIA / name) or {}
+        with lock:
+            for old in ("pending", "next_made_from", "next_seconds", "own", "draft_id", "expires", "service"):
+                a.pop(old, None)
+            a.update(extra, status="ready", file=name, made_from=made_from, mode=made_mode, error=None)
+    except Exception as e:  # shown next to the take; one failing must not stop the others
+        with lock:
+            a = pr["assets"][key]
+            a.update(status="failed", error=str(e) or type(e).__name__)
+            if "pending" not in a:
+                a.pop("next_made_from", None)
+                a.pop("next_seconds", None)
+    finally:
+        with lock:
+            save_state()
+
+
+def use_own_picture(pr, raw):
+    name = "character-%s-%d.jpg" % (pr["id"], time.time() * 1000)
+    source = MEDIA / (name + ".upload")
+    source.write_bytes(raw)
+    try:
+        ffmpeg("-i", source, "-frames:v", 1, "-vf", "scale='min(1536,iw)':-2", "-q:v", 2, MEDIA / name)
+    except Problem:
+        raise Problem("I could not read that picture. Try a JPG or PNG.")
+    finally:
+        source.unlink()
+    with lock:
+        if pr["assets"].get("character", {}).get("status") == "working":
+            raise Problem("The character is still being made. Wait for it, then add your picture.")
+        pr["assets"]["character"] = {"status": "ready", "file": name, "own": True, "mode": mode()}
+        save_state()
+
+
+def start(pr, kind, ids):
+    if kind not in MAKERS:
+        raise Problem("Unknown step.")
+    if kind == "character" and not pr["project"]["character"].strip():
+        raise Problem("Describe the main character first, or use your own picture.")
+    if kind == "draft":
+        for s in (s for i in ids for s in take_by_id(pr, i)["scenes"]):
+            if not s["prompt"].strip():
+                raise Problem("Write what happens in “%s” first." % s["title"])
+    keys = [kind] if kind in ("character", "film") else [kind + ":" + take_by_id(pr, i)["id"] for i in ids]
+    with lock:
+        for key in keys:
+            a = pr["assets"].setdefault(key, {})
+            if a.get("status") == "working":
+                continue
+            a.update(status="working", error=None)
+            pool.submit(work, pr, key)
+        save_state()
+
+
+def resume():
+    with lock:
+        for pr, key, a in [(pr, key, a) for pr in state["projects"] for key, a in pr["assets"].items()]:
+            if a.get("status") == "working":
+                if a.get("pending"):
+                    pool.submit(work, pr, key)
+                else:
+                    a.update(status="failed", error="The app was closed while this was being made. Try again.")
+        save_state()
+
+
+# ---------- reading a pasted script ----------
+
+SCENE = re.compile(r"^\W*scene\s+(\d+)\s*(?:[—–:.\-]+\s*(.*))?$", re.I)
+TIMES = re.compile(r"^\W*\(?(\d+(?::\d\d)?)\s*[–—-]\s*(\d+(?::\d\d)?)\s*(?:seconds|secs?|s)?\)?\W*$", re.I)
+
+
+def to_seconds(t):
+    m, _, s = t.rpartition(":")
+    return int(m or 0) * 60 + int(s)
+
+
+def parse_script(text):
+    """Reads 'Scene 1 — Title', then '0–8 seconds', then the description."""
+    scenes, head = [], []
+    for line in text.splitlines():
+        line = line.strip()
+        m = SCENE.match(line)
+        if m:
+            scenes.append({"title": (m.group(2) or "Scene " + m.group(1)).strip(" *"), "seconds": 8, "lines": []})
+            continue
+        if not scenes:
+            head.append(line)
+            continue
+        t = TIMES.match(line)
+        if t and not scenes[-1]["lines"]:
+            scenes[-1]["seconds"] = to_seconds(t.group(2)) - to_seconds(t.group(1))
+        elif line:
+            scenes[-1]["lines"].append(line)
+    if not scenes:
+        raise Problem("I found no scenes. Start each one with a line such as “Scene 1 — The breakup”.")
+    out = []
+    for s in scenes:
+        if not 3 <= s["seconds"] <= LONGEST_TAKE:
+            raise Problem("Scene “%s” is %d seconds. A scene can be 3 to %d seconds."
+                          % (s["title"], s["seconds"], LONGEST_TAKE))
+        out.append({"title": s["title"], "seconds": s["seconds"], "prompt": "\n".join(s["lines"]) or s["title"]})
+    return {"scenes": out, "length": sum(s["seconds"] for s in out), "split": "auto", "aspect": "16:9" if re.search(r"16\s*:\s*9", " ".join(head)) else "9:16"}
+
+
+# ---------- web server ----------
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def allowed(self):
+        """Only this computer's own page may talk to the app."""
+        hosts = {"127.0.0.1:%d" % PORT, "localhost:%d" % PORT}
+        origin = self.headers.get("Origin")
+        return self.headers.get("Host") in hosts and (
+            origin is None or origin in {"http://" + h for h in hosts})
+
+    def reply(self, code, body, kind="application/json", extra=()):
+        if not isinstance(body, bytes):
+            body = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in extra:
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        if not self.allowed():
+            return self.reply(403, {"error": "Not allowed."})
+        if path == "/":
+            return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/api/state":
+            with lock:
+                wanted = urllib.parse.parse_qs(query).get("project", [""])[0]
+                pr = next((x for x in state["projects"] if x["id"] == wanted), state["projects"][0])
+                return self.reply(200, view(pr))
+        m = re.fullmatch(r"/media/([a-z0-9-]+\.(jpg|mp4))", path)
+        if m and (MEDIA / m.group(1)).is_file():
+            return self.send_media(MEDIA / m.group(1), "image/jpeg" if m.group(2) == "jpg" else "video/mp4")
+        self.reply(404, {"error": "Not found."})
+
+    do_HEAD = do_GET
+
+    def send_media(self, path, kind):
+        size = path.stat().st_size
+        first, last, code = 0, size - 1, 200
+        m = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        if m and int(m.group(1)) < size:
+            first, code = int(m.group(1)), 206
+            last = min(int(m.group(2) or last), last)
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(last - first + 1))
+        if code == 206:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (first, last, size))
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with open(path, "rb") as f:
+            f.seek(first)
+            left = last - first + 1
+            try:
+                while left > 0:
+                    chunk = f.read(min(1 << 18, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > 30_000_000:
+            self.close_connection = True
+            return self.reply(413, {"error": "That is too long."})
+        raw = self.rfile.read(length)
+        path, _, query = self.path.partition("?")
+        picture = path == "/api/upload"
+        if not self.allowed() or self.headers.get("Content-Type") != ("application/octet-stream" if picture else "application/json"):
+            return self.reply(403, {"error": "Not allowed."})
+        try:
+            pr = find_project(urllib.parse.parse_qs(query).get("project", [""])[0])
+            if picture:
+                use_own_picture(pr, raw)
+                return self.reply(200, view(pr))
+            body = json.loads(raw)
+            if path == "/api/project":
+                with lock:
+                    if body.get("rev") != pr["rev"]:
+                        # Another tab changed this video. Hand back that version instead of undoing it.
+                        return self.reply(409, dict(view(pr), error="This video was changed in another tab, "
+                                                    "so the page now shows that version."))
+                    set_project(pr, body["project"])
+                    save_state()
+            elif path == "/api/projects":
+                with lock:
+                    pr = new_project(pr if body.get("copy") else None)
+                    save_state()
+            elif path == "/api/script":
+                parsed = parse_script(str(body.get("text", "")))
+                with lock:
+                    set_project(pr, dict(pr["project"], **parsed))
+                    save_state()
+            elif path == "/api/key":
+                name, key = str(body.get("service")), str(body.get("key") or "").strip()
+                if name not in SERVICES:
+                    raise Problem("Choose a video service.")
+                if key and not re.fullmatch(r"[\x21-\x7e]{10,2000}", key):
+                    raise Problem("That does not look like a key.")
+                before, note = read_key(name), None
+                if key or body.get("remove"):
+                    write_key(name, key)
+                if read_key(name):
+                    try:
+                        note = check_key(name)
+                    except Problem:
+                        if key and key != before:
+                            write_key(name, before)
+                            raise Problem("%s does not accept this key, so I did not save it. Copy the whole key again, "
+                                          "or create a new one." % SERVICES[name]["name"])
+                        raise
+                with lock:
+                    state["service"] = name
+                    save_state()
+                return self.reply(200, dict(view(pr), note=note))
+            elif path == "/api/make":
+                start(pr, str(body.get("kind")), list(body.get("ids") or []))
+            else:
+                return self.reply(404, {"error": "Not found."})
+            self.reply(200, view(pr))
+        except Problem as e:
+            self.reply(400, {"error": str(e)})
+        except (ValueError, AttributeError, TypeError, KeyError):
+            self.reply(400, {"error": "The app could not read that."})
+
+
+MEDIA.mkdir(parents=True, exist_ok=True)
+state = load_state()
+
+if __name__ == "__main__":
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)  # fails here if the app already runs
+    for item in state["projects"]:
+        item["project"] = clean_project(item["project"])
+        if "starts" not in item:  # from an older version, which filled each take up to 45 seconds
+            item["starts"], used = [], LONGEST_TAKE
+            for s in item["project"]["scenes"]:
+                if s["cut"] or used + s["seconds"] > LONGEST_TAKE:
+                    item["starts"].append(s["id"])
+                    used = 0
+                used += s["seconds"]
+        settle(item)
+    add_waiting_videos()
+    resume()
+    print("One Minute is running at http://127.0.0.1:%d  (press Ctrl+C to stop)" % PORT)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        os._exit(0)

@@ -1,0 +1,57 @@
+{
+ "title": "New York, we need to talk",
+ "look": "Dramatic comedy shot like a feature film. Late autumn in New York, natural light, 35mm lens, shallow depth of field, warm skin tones against cool grey streets.",
+ "character": "A woman in her early thirties with shoulder-length dark curly hair, a camel wool coat over a navy sweater, small gold hoop earrings, tired but funny eyes.",
+ "aspect": "9:16",
+ "scenes": [
+  {
+   "id": "s1",
+   "title": "The breakup with New York",
+   "seconds": 8,
+   "prompt": "She walks out of a glass office tower holding a cardboard box with a desk plant in it. She stops on the sidewalk, looks up at the skyline as if at an ex, and says quietly: \"New York. We need to talk.\" Slow push in on her face. Traffic and a distant siren.",
+   "cut": false
+  },
+  {
+   "id": "s2",
+   "title": "Seven years",
+   "seconds": 8,
+   "prompt": "She marches down a wet avenue with the box, arguing with the city out loud: \"Seven years. I gave you seven years.\" A yellow taxi drives through a puddle and splashes her. She stands still, dripping. Handheld camera moving backwards in front of her.",
+   "cut": false
+  },
+  {
+   "id": "s3",
+   "title": "Signal problems",
+   "seconds": 8,
+   "prompt": "She is squeezed between commuters in a stopped subway car, the plant pressed against her cheek. The lights flicker. A muffled announcement crackles. She looks into the camera and says: \"And you never once showed up on time.\" Static shot.",
+   "cut": false
+  },
+  {
+   "id": "s4",
+   "title": "It's definitely you",
+   "seconds": 10,
+   "prompt": "In a tiny studio apartment she packs a suitcase on a bed that touches three walls. The radiator hisses loudly. She points at the window and says: \"It's not me. It's definitely you.\" She sits on the suitcase to close it. Slow dolly in.",
+   "cut": false
+  },
+  {
+   "id": "s5",
+   "title": "One way",
+   "seconds": 8,
+   "prompt": "She pulls the suitcase across the main hall of a grand old train station, plant under one arm, chin up. At the ticket window she says: \"One way. Anywhere you aren't.\" Echoing footsteps and station noise. Camera tracks beside her.",
+   "cut": true
+  },
+  {
+   "id": "s6",
+   "title": "The grand gesture",
+   "seconds": 10,
+   "prompt": "Golden light suddenly pours through the tall station windows. A busker begins a slow, tender saxophone tune. A coffee seller hands her a cup and says: \"On the house, sweetheart.\" She fights a smile and loses. Slow orbit around her.",
+   "cut": false
+  },
+  {
+   "id": "s7",
+   "title": "One more year",
+   "seconds": 8,
+   "prompt": "Dusk, outside the station, the city glittering behind her. She sets the suitcase down, sighs and says: \"Fine. One more year.\" A yellow taxi speeds by and splashes her again. She does not even blink. Static wide shot, saxophone continues.",
+   "cut": false
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+# One Minute
+
+Turns a storyboard into one video: 45 seconds in one continuous take, or longer in joined parts. It runs on your own computer.
+
+## Start (Mac)
+
+1. Keep these files together in one folder.
+2. Open Terminal, type `bash ` (with a space), drag `start.command` into the window and press Return.
+3. The page opens at http://127.0.0.1:8632. It needs Python 3; ffmpeg is fetched if it is missing.
+
+It starts in practice mode, which makes colored test video for free. To make real video, click
+"Video service", choose one and paste its key:
+
+- **Kling, direct** (keys: https://kling.ai/dev/api-key). Kling opens 4.5 Preview to selected developers only.
+  Check that your account has it before you add money, because Kling does not refund balance.
+- **fal.ai** (keys: https://fal.ai/dashboard/keys). The same model, billed through fal.ai.
+
+## Several videos
+
+Each video has its own script, character and takes, and several can be filmed at the same time.
+"New video" starts an empty one. "Copy this one" keeps the script and the character picture.
+The number of videos your account may film at once is set by the video service.
+
+## How it works
+
+1. **Main character.** One picture, made for you or your own. The whole video uses it, so the person stays the same.
+2. **Draft.** Kling 4.5 Preview films up to 45 seconds in one continuous take, in 480p.
+3. **1080p.** When you like a draft, the same take is made in 1080p. The service that made the draft has to do this.
+
+You select the length. Up to 45 seconds is one take, unless you choose the parts yourself. A longer video is
+split for you into as few parts as possible, of similar length, cut where neighbouring scenes have least in
+common, then joined with ffmpeg. Clothes stay the same, but objects can
+differ between parts, so describe them the same way in each part.
+
+Prices in December 2026 are the same on both: drafts $0.066 per second, 1080p $0.246 per second.
+45 seconds is about $2.97 as a draft and $11.07 more in 1080p.
+
+Everything you make, and your keys, stay in the `data` folder. Do not share that folder.

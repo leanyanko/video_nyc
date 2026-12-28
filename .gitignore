@@ -1,0 +1,13 @@
+# This repository is public. Everything in the folder is private unless it is listed here:
+# keys, videos, pictures, scripts and the app's saved state must never be committed.
+/*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/start.command
+!/server.py
+!/finish.py
+!/index.html
+!/example.json
+!/Montserrat.ttf
+!/OFL.txt
