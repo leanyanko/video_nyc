@@ -40,6 +40,17 @@ SERVICES = {
     "kling": {"name": "Kling", "prices": {"draft": 0.066, "final": 0.246, "character": 0.063}},
     "fal": {"name": "fal.ai", "prices": {"draft": 0.066, "final": 0.246, "character": 0.02}},
 }
+# Every API the app is connected to, for the "API settings" window. A key is stored in data/key-<id>.
+# A new video service also needs its own part in submit() and check().
+APIS = {
+    "fal": {"name": "fal.ai", "url": "https://fal.ai/dashboard/keys",
+            "about": "Films with Kling 4.5 Preview and makes character pictures."},
+    "kling": {"name": "Kling, direct", "url": "https://kling.ai/dev/api-key",
+              "about": "Films with the same model, billed by Kling. It opens 4.5 Preview to selected developers only, and "
+                       "does not refund balance, so check that your account has it before you add money."},
+    "anthropic": {"name": "Anthropic (Claude)", "url": "https://platform.claude.com/settings/keys",
+                  "about": "Suggests cover texts and splits scenarios that have no headings. Optional."},
+}
 PICTURE_MODEL = "fal-ai/flux-2"  # these three are fal.ai's names; Kling's are in submit()
 DRAFT_MODEL = "kling/v4.5-preview/reference-to-video"
 FINAL_MODEL = "kling/v4.5-preview/draft-to-video"
@@ -458,6 +469,7 @@ def view(pr):
                  for key, a in library()["assets"].items()]
         return {"library": shelf, "cast": cast(pr), "finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
                 "claude": bool(read_key("anthropic")),
+                "apis": [dict(a, id=n, saved=bool(read_key(n)), video=n in SERVICES) for n, a in APIS.items()],
                 "id": pr["id"], "rev": pr["rev"], "projects": projects, "project": pr["project"], "starts": pr["starts"], "assets": assets, "mode": mode(),
                 "prices": SERVICES[service()]["prices"], "service": service(),
                 "keys": [n for n in SERVICES if read_key(n)], "longest": LONGEST_TAKE}
@@ -501,7 +513,7 @@ def call(name, url, body=None, tries=1):
         detail = str(answer.get("message") or answer.get("detail") or answer)[:400]
         if code == 1103:
             raise Problem("Kling says this account cannot use this model through its API. Kling 4.5 Preview is open "
-                          "to selected developers only for now. You can switch to fal.ai under “Video service”.", 403)
+                          "to selected developers only for now. You can switch to fal.ai in “API settings”.", 403)
         if code in (1100, 1101, 1102) or (name == "fal" and status in (402, 403)):
             raise Problem("%s refused the request. The account may be out of credit. %s" % (title, detail), 402)
         if status == 401:
@@ -536,6 +548,41 @@ def check_key(name):
               "It has no active prepaid pack. Kling does not report a cash balance here.")
     return ("Kling accepts this key. %s Kling has no free way to ask whether the account may use 4.5 Preview, "
             "so only a draft can show that." % credit)
+
+
+def change_key(name, key, remove):
+    """Saves, checks or removes the key of one of the APIS. Returns what the check found, in words."""
+    if name not in APIS:
+        raise Problem("The app has no connection to that service.")
+    if key and not re.fullmatch(r"[\x21-\x7e]{10,2000}", key):
+        raise Problem("That does not look like a key.")
+    if remove:
+        write_key(name, "")
+        return "Key removed."
+    before = read_key(name)
+    if key:
+        write_key(name, key)
+    elif not before:
+        raise Problem("Paste a key first.")
+    try:
+        if name == "anthropic":
+            finish.check_claude_key(read_key(name))
+            note = "Anthropic accepts this key."
+        else:
+            note = check_key(name)
+    except Problem as e:
+        if not key or key == before:
+            raise
+        write_key(name, before)
+        if e.code != 401:
+            raise
+        raise Problem("%s does not accept this key, so I did not save it. Copy the whole key again, or create a new one."
+                      % APIS[name]["name"])
+    with lock:
+        if name in SERVICES and not read_key(service()):  # the first key for video also starts using it
+            state["service"] = name
+            save_state()
+    return note
 
 
 def submit(name, kind, job):
@@ -1350,35 +1397,15 @@ class Handler(BaseHTTPRequestHandler):
                     save_state()
             elif path == "/api/cover":
                 draw_cover(pr, body)
-            elif path == "/api/key" and body.get("service") == "anthropic":
-                key = str(body.get("key") or "").strip()
-                if key:
-                    if not re.fullmatch(r"[\x21-\x7e]{10,2000}", key):
-                        raise Problem("That does not look like a key.")
-                    finish.check_claude_key(key)
-                write_key("anthropic", key)
             elif path == "/api/key":
-                name, key = str(body.get("service")), str(body.get("key") or "").strip()
-                if name not in SERVICES:
-                    raise Problem("Choose a video service.")
-                if key and not re.fullmatch(r"[\x21-\x7e]{10,2000}", key):
-                    raise Problem("That does not look like a key.")
-                before, note = read_key(name), None
-                if key or body.get("remove"):
-                    write_key(name, key)
-                if read_key(name):
-                    try:
-                        note = check_key(name)
-                    except Problem:
-                        if key and key != before:
-                            write_key(name, before)
-                            raise Problem("%s does not accept this key, so I did not save it. Copy the whole key again, "
-                                          "or create a new one." % SERVICES[name]["name"])
-                        raise
-                with lock:
-                    state["service"] = name
-                    save_state()
+                note = change_key(str(body.get("service")), str(body.get("key") or "").strip(), bool(body.get("remove")))
                 return self.reply(200, dict(view(pr), note=note))
+            elif path == "/api/film-with":
+                if body.get("service") not in SERVICES:
+                    raise Problem("Choose a video service.")
+                with lock:
+                    state["service"] = body["service"]
+                    save_state()
             elif path == "/api/make":
                 start(pr, str(body.get("kind")), list(body.get("ids") or []))
             else:

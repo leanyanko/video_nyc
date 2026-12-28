@@ -45,13 +45,15 @@ button:disabled{opacity:.45;cursor:default}
 .note{font-size:14px;color:var(--soft)}.err{color:var(--bad);font-size:14px;margin:8px 0;overflow-wrap:anywhere}
 .film{display:grid;grid-template-columns:minmax(0,300px) 1fr;gap:20px;padding:20px 0}
 .versions{margin-top:10px}.versions p{margin:0 0 6px}.versions button{display:block;width:100%;text-align:left;font-size:14px;padding:6px 10px;margin:0 0 6px}.versions button[aria-pressed=true]{border-color:var(--go);box-shadow:inset 0 0 0 1px var(--go)}.versions small{display:block;color:var(--soft)}
+.api{border-top:1px solid var(--line);padding:14px 0}.api h3{display:flex;gap:10px;align-items:baseline;font-size:16px;margin:0 0 4px}.api h3 span{font-size:14px;font-weight:400}.api .saved{color:var(--go)}.api p{margin:0 0 8px}.api p:empty{display:none}
+.api .use{color:var(--ink);font-size:16px;margin-bottom:8px}.api input[type=radio]{display:inline;width:18px;height:18px;margin:0 8px 0 0;vertical-align:-3px;accent-color:var(--go)}.keyRow{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.keyRow input{flex:1;min-width:200px;margin:0}
 .shelf{margin-bottom:32px}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;margin:12px 0}
 .card{border:1px solid var(--line);border-radius:8px;padding:12px}.card .frame{aspect-ratio:4/3;margin-bottom:10px}.card .frame img{object-fit:contain}.card label{margin-bottom:8px}.card textarea{min-height:60px}.card button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}
 .finish{display:grid;gap:20px;margin:12px 0 32px;align-items:start}
 .pair{display:grid;grid-template-columns:200px 1fr;gap:20px}.pair .button{margin-top:10px}
 #lines{max-height:330px;overflow:auto;margin-bottom:8px;padding:4px}
 .line{display:grid;grid-template-columns:72px 72px 1fr auto;gap:6px;margin-bottom:6px}.line input{margin:0;padding:6px 8px}.line input[type=number]{appearance:textfield;-moz-appearance:textfield}.line button{padding:4px 10px}
-#ideas button{display:block;width:100%;text-align:left;margin-bottom:6px}#claudeKey{margin-bottom:12px}
+#ideas button{display:block;width:100%;text-align:left;margin-bottom:6px}
 input[type=range]{padding:0;accent-color:var(--go)}
 dialog{width:min(640px,92vw);border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:24px}
 dialog::backdrop{background:#0008}
@@ -61,7 +63,7 @@ dialog::backdrop{background:#0008}
   <h1>One Minute</h1>
   <span class="mode" id="mode"></span>
   <button id="openScript">Add a scenario</button>
-  <button id="openKey">Video service</button>
+  <button id="openKey">API settings</button>
 </header>
 <main>
   <nav class="videos" aria-label="Your videos"><span id="videos"></span><button id="newVideo">+ New video</button><button id="copyVideo">Copy this one</button></nav>
@@ -141,11 +143,10 @@ dialog::backdrop{background:#0008}
           <label>Moment from the video, <span id="coverWhen"></span><input type="range" id="coverAt" min="0" step="0.1"></label>
           <label>Place of the text<select id="coverPlace"><option value="bottom">Bottom</option><option value="top">Top</option></select></label>
           <div id="ideas"></div>
-          <div id="claudeKey"><label>Anthropic key, for text ideas<input id="claudeInput" type="password" autocomplete="off"></label><button id="saveClaude">Save key</button> <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Get a key</a></div>
           <p class="note" id="ideasNote"></p>
         </div>
       </div>
-      <div class="blockEnd"><span class="err" id="coverErr" role="alert"></span><button id="dropClaude">Remove key</button><button id="suggest"></button></div>
+      <div class="blockEnd"><span class="err" id="coverErr" role="alert"></span><button id="suggest"></button></div>
     </div>
   </section>
 </main>
@@ -158,12 +159,10 @@ dialog::backdrop{background:#0008}
   <button class="main" id="scriptNew" type="button">Make a new video</button> <button id="useScript" type="button">Replace the scenes of this video</button> <button>Cancel</button>
 </form></dialog>
 <dialog id="keyBox"><form method="dialog">
-  <h2>Video service</h2>
-  <p class="note">Without a key the app runs in practice mode and makes colored test video for free. With a key it makes real video and the service charges your account. Keys are saved only in this app's folder on this computer.</p>
-  <label>Service<select id="service"><option value="kling">Kling, direct</option><option value="fal">fal.ai</option></select></label>
-  <p class="note" id="serviceNote"></p>
-  <label>Key<input id="key" type="password" autocomplete="off"></label><p class="err" id="keyErr" role="alert"></p><p id="keyOk" role="status"></p>
-  <button class="main" id="saveKey" type="button">Save and check</button> <button id="dropKey" type="button">Remove key</button> <button>Close</button>
+  <h2>API settings</h2>
+  <p class="note">These keys work for all your videos. They are saved only in this app's folder on this computer. Without a key for the service that films, the app runs in practice mode and makes colored test video for free.</p>
+  <div id="apis"></div>
+  <button>Close</button>
 </form></dialog>
 <script>
 const $ = id => document.getElementById(id);
@@ -221,7 +220,7 @@ function open(j) {
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'library', 'cast']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'apis', 'library', 'cast']) S[k] = j[k];
   if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
     && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
   paint();
@@ -539,20 +538,7 @@ async function drawCover() {
   paint();
 }
 for (const id of ['coverText', 'coverAt', 'coverPlace']) $(id).oninput = coverChanged;
-$('suggest').onclick = () => make('ideas');
-async function setClaude(key) {
-  coverError = '';
-  $('saveClaude').disabled = true;
-  $('saveClaude').textContent = 'Checking…';
-  try { take(await post('/api/key', {service: 'anthropic', key})); $('claudeInput').value = ''; }
-  catch (e) { coverError = e.message; }
-  $('saveClaude').disabled = false;
-  $('saveClaude').textContent = 'Save key';
-  paint();
-}
-$('saveClaude').onclick = () => { const key = $('claudeInput').value.trim(); if (key) setClaude(key); };
-$('dropClaude').onclick = () => setClaude('');
-
+$('suggest').onclick = () => S.claude ? make('ideas') : openSettings('anthropic');
 function download(id, a, what) {
   $(id).hidden = !a.file || a.mode !== S.mode;
   if (a.file) { $(id).href = '/media/' + a.file; $(id).download = (S.project.title || 'video') + ' ' + what + a.file.slice(a.file.lastIndexOf('.')); }
@@ -586,10 +572,8 @@ function paintFinish(one) {
   $('coverErr').textContent = coverError || cover.error || ideas.error || '';
   // Draw the first cover, or a new one after the video itself changed.
   if ((!cover.file || cover.mode !== S.mode || cover.outdated) && !coverTimer && !coverBusy && !coverError) coverChanged();
-  $('claudeKey').hidden = S.claude;
-  $('dropClaude').hidden = $('suggest').hidden = !S.claude;
   $('suggest').disabled = working('ideas');
-  $('suggest').textContent = working('ideas') ? 'Claude is looking at the video…' : ideas.ideas ? 'Suggest other texts' : 'Suggest texts with Claude';
+  $('suggest').textContent = working('ideas') ? 'Claude is looking at the video…' : !S.claude ? 'Add an Anthropic key for text ideas' : ideas.ideas ? 'Suggest other texts' : 'Suggest texts with Claude';
   $('ideasNote').textContent = (S.claude ? 'A few cents each time, billed by Anthropic.' : 'Optional.') + ' Sends the script, the subtitles and 12 still pictures from the video to Anthropic.';
   const list = JSON.stringify(ideas.ideas || []);
   if ($('ideas').dataset.now !== list) {
@@ -638,7 +622,7 @@ $('add').onclick = () => { S.project.scenes.push({id: Math.random().toString(36)
 $('openScript').onclick = () => {
   $('scriptErr').textContent = '';
   $('scriptHow').textContent = S.claude ? `Text without headings is split by Claude into scenes of ${S.project.length} seconds in total, for a few cents. That sends it to Anthropic.`
-    : `Text without headings becomes one scene for each paragraph, ${S.project.length} seconds in total. With an Anthropic key (section 3) Claude splits it more carefully.`;
+    : `Text without headings becomes one scene for each paragraph, ${S.project.length} seconds in total. With an Anthropic key (API settings) Claude splits it more carefully.`;
   $('scriptBox').showModal();
 };
 $('openFile').onclick = () => $('scriptFile').click();
@@ -649,16 +633,41 @@ $('scriptFile').onchange = async e => {
   $('scriptErr').textContent = '';
   try { $('script').value = (await post('/api/read-file', file)).text; } catch (err) { $('scriptErr').textContent = err.message; }
 };
-$('openKey').onclick = () => { $('service').value = S.service; explain(); $('keyOk').textContent = $('keyErr').textContent = ''; $('keyBox').showModal(); };
-$('service').onchange = () => { explain(); $('keyOk').textContent = $('keyErr').textContent = ''; };
-function explain() {
-  const kling = $('service').value === 'kling', saved = S.keys.includes($('service').value);
-  $('serviceNote').replaceChildren(kling
-    ? 'Kling opens 4.5 Preview to selected developers only. Before you add money, check that your account has it, because Kling does not refund balance. '
-    : 'Runs the same Kling 4.5 Preview model, billed through fal.ai. ',
-    el('a', {href: kling ? 'https://kling.ai/dev/api-key' : 'https://fal.ai/dashboard/keys', target: '_blank', rel: 'noopener', textContent: 'Get a key'}));
-  $('key').placeholder = saved ? 'A key is saved. Paste a new one to replace it.' : '';
-  $('dropKey').disabled = !saved;
+// One row for each API the server knows (APIS in server.py).
+$('openKey').onclick = () => openSettings();
+function openSettings(id) {
+  buildApis();
+  $('keyBox').showModal();
+  if (id) $('key-' + id).focus();
+}
+function buildApis() {
+  $('apis').replaceChildren(...S.apis.map(a => {
+    const key = el('input', {id: 'key-' + a.id, type: 'password', autocomplete: 'off', placeholder: a.saved ? 'A key is saved. Paste a new one to replace it.' : 'Paste a key'});
+    const ok = el('p', {className: 'note', role: 'status'}), err = el('p', {className: 'err', role: 'alert'});
+    const send = async (button, path, body) => {
+      ok.textContent = err.textContent = '';
+      button.disabled = true;
+      if (path === '/api/key' && !body.remove) ok.textContent = 'Checking the key…';
+      try {
+        const j = await post(path, {service: a.id, ...body});
+        take(j);
+        const typed = Object.fromEntries(S.apis.map(x => [x.id, $('key-' + x.id).value]));
+        buildApis();
+        for (const x of S.apis) if (x.id !== a.id) $('key-' + x.id).value = typed[x.id];
+        $('api-' + a.id).querySelector('[role=status]').textContent = j.note || '';
+      } catch (e) { ok.textContent = ''; err.textContent = e.message; }
+      button.disabled = false;
+    };
+    const check = el('button', {type: 'button', textContent: 'Save and check', onclick: () => send(check, '/api/key', {key: key.value.trim()})});
+    const drop = el('button', {type: 'button', textContent: 'Remove key', hidden: !a.saved, onclick: () => send(drop, '/api/key', {remove: true})});
+    const use = el('input', {type: 'radio', name: 'filmWith', checked: S.service === a.id, onchange: () => send(use, '/api/film-with', {})});
+    key.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); check.click(); } };
+    return el('div', {className: 'api', id: 'api-' + a.id},
+      el('h3', {}, a.name, el('span', {className: a.saved ? 'saved' : 'note', textContent: a.saved ? 'Key saved' : 'No key'})),
+      el('p', {className: 'note'}, a.about + ' ', el('a', {href: a.url, target: '_blank', rel: 'noopener', textContent: 'Get a key'})),
+      ...(a.video ? [el('label', {className: 'use'}, use, 'Film with this service')] : []),
+      el('div', {className: 'keyRow'}, key, check, drop), ok, err);
+  }));
 }
 async function useScript(fresh) {
   if (timer) save();
@@ -674,21 +683,6 @@ async function useScript(fresh) {
 }
 $('scriptNew').onclick = () => useScript(true);
 $('useScript').onclick = () => useScript(false);
-async function setKey(key, remove) {
-  $('keyErr').textContent = '';
-  $('keyOk').textContent = remove ? '' : 'Checking the key…';
-  $('saveKey').disabled = true;
-  try {
-    const j = await post('/api/key', {service: $('service').value, key, remove});
-    take(j);
-    $('key').value = '';
-    explain();
-    $('keyOk').textContent = j.note || (remove ? 'Key removed.' : 'Key saved, but not checked. Stop the app, start it again, then press Save and check.');
-  } catch (e) { $('keyOk').textContent = ''; $('keyErr').textContent = e.message; }
-  $('saveKey').disabled = false;
-}
-$('saveKey').onclick = () => $('key').value.trim() || S.keys.includes($('service').value) ? setKey($('key').value) : ($('keyErr').textContent = 'Paste a key first.');
-$('dropKey').onclick = () => setKey('', true);
 (async function poll() {
   try {
     const before = S;

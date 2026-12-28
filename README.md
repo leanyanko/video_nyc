@@ -9,11 +9,12 @@ Turns a storyboard into one video: 45 seconds in one continuous take, or longer 
 3. The page opens at http://127.0.0.1:8632. It needs Python 3. Everything else is fetched the first time, which takes a few minutes.
 
 It starts in practice mode, which makes colored test video for free. To make real video, click
-"Video service", choose one and paste its key:
+"API settings", choose the service that films and paste its key. The keys work for all videos:
 
 - **Kling, direct** (keys: https://kling.ai/dev/api-key). Kling opens 4.5 Preview to selected developers only.
   Check that your account has it before you add money, because Kling does not refund balance.
 - **fal.ai** (keys: https://fal.ai/dashboard/keys). The same model, billed through fal.ai.
+- **Anthropic** (keys: https://platform.claude.com/settings/keys). Optional: Claude suggests cover texts and splits scenarios.
 
 ## Several videos
 
