@@ -63,13 +63,15 @@ keeps the main character, the look and the shape of the one you have open. "Some
 One take can use nine pictures, counting the main character. Everybody and every place gets one first, and other angles fill what
 is left. Pictures need at least 300 pixels on each side. A new avatar does not change videos that are already filmed with their main character.
 
-## Subtitles and cover picture
+## Subtitles, end screen, cover picture and texts
 
 They appear under the scenes when a video is finished (filmed in one take, or joined).
 
 - **English subtitles.** The speech is turned into text on your computer, for free, by NVIDIA Parakeet TDT 0.6B v2
   (CC-BY-4.0), run with sherpa-onnx. The first time it downloads about 480 MB. You can correct the lines. The
   video without subtitles is kept.
+- **End screen**, 3 seconds after the video, such as "To be continued…". The text is set once for the series. A video can
+  have another text or none. The app adds it by itself, for free, and keeps the video without it.
 - **Cover picture**, 1080 x 1920 for a vertical video: a moment from the video with your text on it. The text stays inside the part that
   Instagram's profile grid shows. With an Anthropic key (https://platform.claude.com/settings/keys) Claude can suggest
   texts. That sends the script, the subtitles and 12 stills to Anthropic and costs a few cents.

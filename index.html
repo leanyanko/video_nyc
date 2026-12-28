@@ -83,6 +83,7 @@ dialog::backdrop{background:#0008}
     <summary><h2>Shared by this series</h2> <span class="note" id="shelfCount"></span></summary>
     <p class="note">People and places that every video of this series can use. A scene uses a place that you choose for it, and everyone who is named in it.</p>
     <label>Name of the series<input id="seriesTitle" maxlength="80"></label>
+    <label>End screen of every video, shown for 3 seconds after it. Leave it empty for none.<textarea id="seriesEnding" rows="2" maxlength="160"></textarea></label>
     <div class="cards" id="library"></div>
     <div class="blockEnd"><span class="err" id="libraryErr" role="alert"></span>
       <button id="addPerson">Add a person</button><button id="addPlaces">Add pictures of places</button>
@@ -135,7 +136,7 @@ dialog::backdrop{background:#0008}
   <section id="scenes"></section>
   <button id="add">Add a scene</button>
   </section>
-  <h2 style="margin-top:32px">3. Subtitles, cover picture and post</h2>
+  <h2 style="margin-top:32px">3. Subtitles, end screen, cover picture and post</h2>
   <p class="note" id="finishNote"></p>
   <section class="finish" id="finish" hidden>
     <div class="block">
@@ -149,6 +150,19 @@ dialog::backdrop{background:#0008}
         </div>
       </div>
       <div class="blockEnd"><span class="err" id="subErr" role="alert"></span><button id="makeSubs"></button></div>
+    </div>
+    <div class="block">
+      <h2>End screen</h2>
+      <p class="note" id="endHint"></p>
+      <div class="pair">
+        <div><div id="endFrame"></div><a class="button" id="endGet" hidden>Download</a></div>
+        <div>
+          <label>For this video<select id="endUse"><option value="series">The same as the whole series</option><option value="own">Another text</option><option value="none">No end screen</option></select></label>
+          <p class="note" id="endSeries"></p>
+          <label id="endOwn">Text. The first line is large.<textarea id="endText" rows="3" maxlength="160"></textarea></label>
+        </div>
+      </div>
+      <div class="blockEnd"><span class="err" id="endErr" role="alert"></span><button id="endAgain">Try again</button></div>
     </div>
     <div class="block">
       <h2>Cover picture</h2>
@@ -251,7 +265,8 @@ function open(j) {
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'all_series', 'series', 'lead', 'questions']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'series', 'lead', 'questions']) S[k] = j[k];
+  if (!endTimer && !endSaving) { S.ending = j.ending; S.ending_text = j.ending_text; S.all_series = j.all_series; }
   if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
     && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
   if (!postTimer && !postSaving) S.post = j.post;
@@ -275,6 +290,7 @@ async function make(kind, ids) {
   if (timer) save();
   if (linesTimer) saveLines();
   if (postTimer) savePost();
+  if (endTimer) saveEnding();
   await saving;
   if ($('message').textContent) return; // the edit was not saved, so don't spend money on the old text
   try { take(await post('/api/make', {kind, ids})); }
@@ -284,6 +300,7 @@ async function visit(id) {
   if (timer) save();
   if (linesTimer) saveLines();
   if (postTimer) savePost();
+  if (endTimer) saveEnding();
   if (coverTimer) await drawCover();
   await saving;
   open(await (await fetch('/api/state?project=' + encodeURIComponent(id))).json());
@@ -302,7 +319,7 @@ function fill(box, keys, empty) {
   if (box.dataset.now === now) return;
   box.dataset.now = now;
   box.className = shape();
-  if (busy) return box.replaceChildren(busy === 'film' ? 'Joining the parts…' : busy === 'subtitles' ? 'Making subtitles…' : busy === 'character' ? 'Making the picture…' : 'Filming… this can take several minutes');
+  if (busy) return box.replaceChildren(busy === 'film' ? 'Joining the parts…' : busy === 'subtitles' ? 'Making subtitles…' : busy === 'ending' ? 'Adding the end screen…' : busy === 'character' ? 'Making the picture…' : 'Filming… this can take several minutes');
   if (!key) return box.replaceChildren(empty);
   const src = '/media/' + asset(key).file;
   box.replaceChildren(src.endsWith('mp4') ? el('video', {src, controls: true, playsInline: true, preload: 'metadata'}) : el('img', {src, alt: ''}));
@@ -510,7 +527,8 @@ function paintLibrary() {
     $('seriesPick').dataset.now = seriesNow;
     $('seriesPick').replaceChildren(...S.all_series.map(x => el('option', {value: x.id, textContent: x.title, selected: x.id === S.series})));
   }
-  if ($('seriesTitle') !== document.activeElement && !titleTimer) $('seriesTitle').value = S.all_series.find(x => x.id === S.series).title;
+  if ($('seriesEnding') !== document.activeElement && !endTimer && !endSaving) $('seriesEnding').value = theSeries().ending;
+  if ($('seriesTitle') !== document.activeElement && !titleTimer) $('seriesTitle').value = theSeries().title;
   if (box.dataset.now !== now && !typing && !Object.keys(itemTimer).length) {
     box.dataset.now = now;
     box.replaceChildren(...S.library.map(a => {
@@ -659,6 +677,52 @@ async function drawCover() {
 }
 for (const id of ['coverText', 'coverAt', 'coverPlace']) $(id).oninput = coverChanged;
 $('suggest').onclick = () => S.claude ? make('ideas') : openSettings('anthropic');
+// ---------- end screen ----------
+let endTimer, endSaving = 0, endWish, endAsked = false;
+const theSeries = () => S.all_series.find(x => x.id === S.series);
+function endingChanged(body, wait) {
+  endWish = body;
+  clearTimeout(endTimer);
+  endTimer = setTimeout(saveEnding, wait);
+  paint();
+}
+function saveEnding() {
+  clearTimeout(endTimer); endTimer = null;
+  const mine = S, body = endWish;
+  endSaving++;
+  saving = saving.then(() => post('/api/ending', body, mine.id)).then(j => { endSaving--; take(j); }).catch(e => { endSaving--; show(e); });
+}
+$('seriesEnding').oninput = e => { theSeries().ending = e.target.value; endingChanged({use: 'whole series', text: e.target.value}, 500); };
+$('endText').oninput = e => { S.ending.text = e.target.value; endingChanged({...S.ending}, 500); };
+$('endUse').onchange = e => {
+  S.ending.use = e.target.value;
+  if (e.target.value === 'own' && !S.ending.text) S.ending.text = theSeries().ending;
+  endingChanged({...S.ending}, 0);
+};
+$('endAgain').onclick = () => make('ending');
+function paintEnding() {
+  const a = asset('ending'), busy = working('ending'), here = document.activeElement, on = !!S.ending_text;
+  for (const [id, value] of [['endUse', S.ending.use], ['endText', S.ending.text]]) if ($(id) !== here && $(id).value !== value) $(id).value = value;
+  $('endSeries').textContent = S.ending.use !== 'series' ? '' : on ? `“${S.ending_text.replace(/\s*\n\s*/g, ' / ')}” You can change it for all videos in “Shared by this series” at the top.` : 'The series has no text for it. You can write one in “Shared by this series” at the top.';
+  $('endOwn').hidden = S.ending.use !== 'own';
+  const due = on && (!a.file || a.mode !== S.mode || a.outdated);
+  $('endFrame').hidden = !on;
+  if (on) fill($('endFrame'), ['ending'], 'Not added yet');
+  download('endGet', a, 'to post');
+  if (!on || due || busy) $('endGet').hidden = true;
+  $('endErr').textContent = busy ? '' : a.error || '';
+  $('endAgain').hidden = busy || !on || !a.error;
+  const subs = asset('subtitles');
+  $('endHint').textContent = !on ? 'This video has no end screen.' : busy || due ? 'The app adds it by itself, for free. This can take a minute.'
+    : `Ready to post, ${subs.file && subs.mode === S.mode ? 'with your subtitles' : 'without subtitles. If you add them, the app makes this again'}. The video without the end screen is kept.`;
+  // Made by itself, like the cover: when it is missing, or when the video, the subtitles or the text changed.
+  const typing = here === $('endText') || here === $('seriesEnding');
+  if (due && !busy && !a.error && !typing && !endAsked && !endTimer && !endSaving && !working('subtitles') && !working('film')) {
+    endAsked = true;
+    post('/api/make', {kind: 'ending'}).then(take).catch(show).finally(() => { endAsked = false; });
+  }
+}
+
 // ---------- texts for the post ----------
 let postTimer, postSaving = 0;
 function savePost() {
@@ -701,6 +765,7 @@ function paintPost() {
 $('writePost').onclick = () => { document.activeElement?.blur(); S.claude ? make('post') : openSettings('anthropic'); };
 $('oldPost').onclick = async () => {
   if (postTimer) savePost();
+  if (endTimer) saveEnding();
   await saving;
   try { take(await post('/api/post', {back: true})); } catch (e) { show(e); }
 };
@@ -731,6 +796,7 @@ function paintFinish(one) {
   $('makeSubs').disabled = busy || (known && mine && !subs.outdated);
   $('makeSubs').className = $('makeSubs').disabled ? '' : 'main';
 
+  paintEnding();
   const cover = asset('cover'), ideas = asset('ideas');
   fill($('coverFrame'), ['cover'], 'Type a text or move the slider');
   download('coverGet', cover, 'cover');

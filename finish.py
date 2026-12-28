@@ -265,6 +265,40 @@ def draw_cover(still, text, place, size, target):
     picture.save(target, "JPEG", quality=92)
 
 
+def draw_ending(still, text, target):
+    """The end screen: the last picture of the video, blurred and dark, with text in the middle.
+    The first line is large, the lines below it are smaller and yellow."""
+    font(20, 900)  # reports a missing package before the import below
+    from PIL import Image, ImageDraw, ImageFilter
+    picture = Image.open(still).convert("RGB")
+    w, h = picture.size
+    small = picture.resize((w // 8, h // 8)).filter(ImageFilter.GaussianBlur(w / 160)).resize((w, h), Image.Resampling.BICUBIC)
+    picture = Image.blend(small, Image.new("RGB", (w, h), (8, 10, 14)), 0.66)
+    parts = [x.strip() for x in drawable(text).split("\n") if x.strip()]
+    size = min(w, h) * 0.13
+    while parts:
+        rows = []  # (text, font, height, color)
+        for n, part in enumerate(parts):
+            f = font(round(size * (0.55 if n else 1)), 700 if n else 900)
+            lines = wrap(part, f, w * 0.8)
+            rows += [(x, f, f.size * (1.25 if n else 1.1), YELLOW if n else "white") for x in lines or [""]]
+            if not lines or len(lines) > 3:
+                rows = []
+                break
+        gap = size * 0.4 if len(parts) > 1 else 0
+        if (rows and sum(x[2] for x in rows) + gap < h * 0.6) or size < 14:
+            break
+        size *= 0.94
+    draw, tall = ImageDraw.Draw(picture), sum(x[2] for x in rows) + gap if parts else 0
+    y = (h - tall) / 2
+    for i, (line, f, height, color) in enumerate(rows if parts else []):
+        if i and color != rows[i - 1][3]:
+            y += gap
+        draw.text((w / 2, y + height / 2), line, font=f, anchor="mm", fill=color)
+        y += height
+    picture.save(target)
+
+
 # ---------- ideas from Claude ----------
 
 IDEAS = {

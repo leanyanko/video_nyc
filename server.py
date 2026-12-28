@@ -139,7 +139,7 @@ def new_project(source=None, copy=True, series=None):
     if source:
         pr.update({k: json.loads(json.dumps(source[k])) for k in ("lead", "lead_names") if k in source})
         if copy:
-            pr.update({k: json.loads(json.dumps(source[k])) for k in ("cover", "found", "not_people") if k in source})
+            pr.update({k: json.loads(json.dumps(source[k])) for k in ("cover", "found", "not_people", "ending") if k in source})
     settle(pr)
     state["projects"].append(pr)
     return pr
@@ -323,6 +323,11 @@ def best_split(scenes):
 # A video's "lead" is the library key of its main character, or "" if that person stays out of the library.
 # The video keeps its own copy of the picture, so a new avatar doesn't make finished videos outdated.
 
+# A series also has an "ending", the text of the end screen of its videos ("" for none).
+# A video's own "ending" is {"use": "series", "own" or "none", "text": its own text}.
+
+ENDING = "To be continued…\nStay tuned for what happens next"
+ENDING_SECONDS = 3
 NAMELESS = "Main character"  # what a main character is called until they get a name
 MOST_ANGLES = 5  # pictures of one place
 
@@ -341,6 +346,25 @@ def add_series(title):
         raise Problem("There are too many series.")
     state["series"].append({"id": os.urandom(4).hex(), "title": title[:80]})
     return state["series"][-1]["id"]
+
+
+def series_of(pr):
+    return next(x for x in state["series"] if x["id"] == pr["series"])
+
+
+def ending_text(pr):
+    own = pr.get("ending") or {"use": "series"}
+    text = {"series": series_of(pr).get("ending", ENDING), "own": own.get("text", ""), "none": ""}[own["use"]]
+    return text.strip()
+
+
+def ending_source(pr):
+    """The video that the end screen follows: the one with subtitles, if they belong to the newest version."""
+    video, subs = finished(pr), pr["assets"].get("subtitles", {})
+    if video and subs.get("file") and subs.get("mode") == mode() and (
+            subs.get("of") == video["file"] or subs.get("made_from") == signature(pr, "subtitles")):
+        return subs["file"]
+    return video["file"] if video else None
 
 
 def start_first_series():
@@ -591,6 +615,8 @@ def signature(pr, key):
         parts = [a[key].get("about")]
     elif kind == "final":
         parts = [a.get("draft:" + tid, {}).get("file")]
+    elif kind == "ending":
+        parts = [ending_source(pr), ending_text(pr), ENDING_SECONDS]
     elif kind in ("subtitles", "cover"):
         parts = [finished(pr), pr.get("lines") if kind == "subtitles" else pr.get("cover")]
         if kind == "subtitles" and p["caption"].strip():
@@ -619,7 +645,9 @@ def view(pr):
             done = {"file": done["file"], "seconds": seconds_of(done["file"]), "heard": pr.get("heard") == done["sound"]}
         items = [dict({k: a.get(k) for k in ("name", "about", "status", "error", "file", "mode", "own", "only")}, key=key, more=a.get("more", []))
                  for key, a in shelf(pr).items()]
-        return {"library": items, "most_angles": MOST_ANGLES, "all_series": state["series"], "series": pr["series"],
+        return {"library": items, "most_angles": MOST_ANGLES, "all_series": [dict(x, ending=x.get("ending", ENDING)) for x in state["series"]],
+                "ending": dict({"use": "series", "text": ""}, **pr.get("ending", {})), "ending_text": ending_text(pr),
+                "series": pr["series"],
                 "lead": pr.get("lead") if pr.get("lead") in library()["assets"] else "", "questions": questions(pr),
                 "cast": cast(pr), "finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
                 "post": clean_post(pr.get("post", {})), "old_post": "old_post" in pr,
@@ -1115,7 +1143,35 @@ def make_subtitles(pr, key, target):
                % (h * middle - strip / 2, h * 0.42 - h // 4, max(0, length - 3)),
                "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "fast", "-crf", 18, "-c:a", "copy",
                "-movflags", "+faststart", target)
-    return {"made_from": made_from, "progress": None}
+    return {"made_from": made_from, "progress": None, "of": video["file"]}
+
+
+def make_ending(pr, key, target):
+    """A copy of the finished video with the end screen after it."""
+    with lock:
+        name, text, made_from, old = ending_source(pr), ending_text(pr), signature(pr, key), pr["assets"][key].get("file")
+        plain = (finished(pr) or {}).get("file")  # its last picture has no subtitles and no end caption
+    if not name:
+        raise Problem("Finish the video first.")
+    if not text:
+        raise Problem("Write the text of the end screen first.")
+    source, length = MEDIA / name, seconds_of(name)
+    r = subprocess.run([ffmpeg_path(), "-hide_banner", "-i", str(source)],
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+    rate = re.search(r"([\d.]+) fps", r.stderr)
+    rate, sound = rate.group(1) if rate else "24", has_audio(source)
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        still(plain, seconds_of(plain), folder / "last.png")
+        finish.draw_ending(folder / "last.png", text, folder / "card.png")
+        ffmpeg("-i", source, "-loop", 1, "-framerate", rate, "-t", ENDING_SECONDS, "-i", folder / "card.png", "-filter_complex",
+               "[0:v]fps=%s,setsar=1,format=yuv420p[a];[1:v]fade=in:d=0.4,setsar=1,format=yuv420p[b];[a][b]concat=n=2:v=1[v]" % rate
+               + (";[0:a]afade=t=out:st=%.2f:d=0.2,apad[s]" % max(0, length - 0.2) if sound else ""),
+               "-map", "[v]", *(["-map", "[s]", "-c:a", "aac", "-b:a", "192k"] if sound else []), "-t", "%.3f" % (length + ENDING_SECONDS),
+               "-c:v", "libx264", "-preset", "fast", "-crf", 18, "-movflags", "+faststart", target)
+    if old:  # only the previous copy; the video itself is kept
+        (MEDIA / old).unlink(missing_ok=True)
+    return {"made_from": made_from}
 
 
 def draw_cover(pr, cover):
@@ -1296,8 +1352,8 @@ def find_old_drafts():
 
 MAKERS = {"character": (make_character, "jpg"), "person": (make_person, "jpg"), "draft": (make_draft, "mp4"),
           "final": (make_final, "mp4"), "film": (make_film, "mp4"),
-          "subtitles": (make_subtitles, "mp4"), "ideas": (make_ideas, None), "post": (make_post, None)}
-WHOLE = ("character", "film", "subtitles", "ideas", "post")  # made once for a video, not once for each part
+          "subtitles": (make_subtitles, "mp4"), "ending": (make_ending, "mp4"), "ideas": (make_ideas, None), "post": (make_post, None)}
+WHOLE = ("character", "film", "subtitles", "ending", "ideas", "post")  # made once for a video, not once for each part
 
 
 def work(pr, key):
@@ -1596,7 +1652,15 @@ class Handler(BaseHTTPRequestHandler):
                     if body.get("new"):
                         pr = new_project(series=add_series(title or "New series"))
                     elif title:
-                        next(x for x in state["series"] if x["id"] == pr["series"])["title"] = title
+                        series_of(pr)["title"] = title
+                    save_state()
+            elif path == "/api/ending":
+                text = str(body.get("text") or "")[:160]
+                with lock:
+                    if body.get("use") == "whole series":
+                        series_of(pr)["ending"] = text
+                    elif body.get("use") in ("series", "own", "none"):
+                        pr["ending"] = {"use": body["use"], "text": text}
                     save_state()
             elif path == "/api/answer":
                 with lock:
