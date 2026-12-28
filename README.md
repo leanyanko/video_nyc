@@ -6,7 +6,7 @@ Turns a storyboard into one video: 45 seconds in one continuous take, or longer 
 
 1. Keep these files together in one folder.
 2. Open Terminal, type `bash ` (with a space), drag `start.command` into the window and press Return.
-3. The page opens at http://127.0.0.1:8632. It needs Python 3; ffmpeg is fetched if it is missing.
+3. The page opens at http://127.0.0.1:8632. It needs Python 3. Everything else is fetched the first time, which takes a few minutes.
 
 It starts in practice mode, which makes colored test video for free. To make real video, click
 "Video service", choose one and paste its key:
@@ -34,5 +34,31 @@ differ between parts, so describe them the same way in each part.
 
 Prices in December 2026 are the same on both: drafts $0.066 per second, 1080p $0.246 per second.
 45 seconds is about $2.97 as a draft and $11.07 more in 1080p.
+
+## A whole scenario at once
+
+"Add a scenario" takes pasted text, a Word file or a text file. Headings such as "Scene 1 — Title" or
+"00–06 sec — Kitchen, morning" become the scenes. Text without headings is split by paragraphs, or by Claude if you saved an Anthropic key.
+A name before a quote says who speaks, "Voiceover:" is heard without moving lips, and "End caption:" is put on
+the video by the app in step 3.
+
+## Places and other people
+
+One library for all videos. Add a picture of a room or a street once, and scenes with its name in their title use it. You can
+also choose the place for each scene. Other people are used in every scene that names them. One take can use nine
+pictures, counting the main character. Pictures need at least 300 pixels on each side.
+
+## Subtitles and cover picture
+
+They appear under the scenes when a video is finished (filmed in one take, or joined).
+
+- **English subtitles.** The speech is turned into text on your computer, for free, by NVIDIA Parakeet TDT 0.6B v2
+  (CC-BY-4.0), run with sherpa-onnx. The first time it downloads about 480 MB. You can correct the lines. The
+  video without subtitles is kept.
+- **Cover picture**, 1080 x 1920 for a vertical video: a moment from the video with your text on it. The text stays inside the part that
+  Instagram's profile grid shows. With an Anthropic key (https://platform.claude.com/settings/keys) Claude can suggest
+  texts. That sends the script, the subtitles and 12 stills to Anthropic and costs a few cents.
+
+The letters are Montserrat, under the SIL Open Font License (OFL.txt).
 
 Everything you make, and your keys, stay in the `data` folder. Do not share that folder.
