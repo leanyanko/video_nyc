@@ -1,7 +1,8 @@
 """One Minute: turns a storyboard into a single joined video.
 
-Runs on your own computer at http://127.0.0.1:8632. Python 3.9+, no packages
-needed except an ffmpeg binary (start.command fetches one if it is missing).
+Runs on your own computer at http://127.0.0.1:8632. Python 3.9+ and ffmpeg.
+Subtitles and cover pictures (finish.py) also need the packages in
+requirements.txt, which start.command installs.
 """
 import base64
 import hashlib
@@ -10,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.error
@@ -18,6 +20,9 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import finish
+from finish import Problem
 
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("ONE_MINUTE_DATA", HERE / "data"))
@@ -42,15 +47,8 @@ SHAPES = {"9:16": (9, 16), "16:9": (16, 9)}
 
 lock = threading.RLock()
 pool = ThreadPoolExecutor(max_workers=32)  # these mostly wait for the video service
+drawing = threading.Lock()  # one cover at a time
 encoding = threading.Semaphore(2)  # but only two ffmpeg jobs at a time
-
-
-class Problem(Exception):
-    """An error worth showing to the person as it is."""
-
-    def __init__(self, message, code=None):
-        super().__init__(message)
-        self.code = code
 
 
 # ---------- state ----------
@@ -74,17 +72,30 @@ def load_state():
 
 def add_waiting_videos():
     """Adds each file in the "add-videos" folder as a new video, once. A file holds
-    {"project": {...}, "character_from": id of the video whose picture it uses}."""
+    {"project": {...}, "character_from": id of the video whose picture it uses, "cover": {...}}.
+    With "for" instead of "project" it gives an existing video its first cover text."""
     for f in sorted((HERE / "add-videos").glob("*.json")):
         item = json.loads(f.read_text("utf-8"))
+        if "for" in item:
+            for pr in state["projects"]:
+                if pr["id"] == item["for"] and "cover" not in pr:
+                    pr["cover"] = clean_cover(item["cover"])
+            keep_script(f)
+            continue
         source = next((pr for pr in state["projects"] if pr["id"] == item.get("character_from")), None)
         pr = new_project(source)
         set_project(pr, item["project"])
-        save_state()
-        kept = HERE / "saved-scripts"
-        kept.mkdir(exist_ok=True)
-        f.replace(kept / f.name)
+        if "cover" in item:
+            pr["cover"] = clean_cover(item["cover"])
+        keep_script(f)
         print("Added the video “%s”." % pr["project"]["title"])
+
+
+def keep_script(f):
+    save_state()
+    kept = HERE / "saved-scripts"
+    kept.mkdir(exist_ok=True)
+    f.replace(kept / f.name)
 
 
 def find_project(pid):
@@ -105,6 +116,8 @@ def new_project(source=None):
     else:
         project, assets = {"title": "Untitled video", "scenes": [{"title": "Scene 1", "seconds": 8}]}, {}
     pr = {"id": os.urandom(4).hex(), "rev": 1, "project": clean_project(project), "assets": assets}
+    if source and "cover" in source:
+        pr["cover"] = dict(source["cover"])
     settle(pr)
     state["projects"].append(pr)
     return pr
@@ -169,6 +182,31 @@ def clean_project(p):
         "scenes": scenes, "length": max(5, min(300, length)),
         "split": p.get("split") if p.get("split") in ("auto", "manual") else "manual" if any(s["cut"] for s in scenes) else "auto",
     }
+
+
+def number(value, low, high):
+    try:
+        return round(max(low, min(high, float(value))), 2)
+    except (TypeError, ValueError):
+        return low
+
+
+def clean_cover(c):
+    return {"text": str(c.get("text") or "")[:120], "at": number(c.get("at"), 0, 3600),
+            "place": "top" if c.get("place") == "top" else "bottom"}
+
+
+def clean_lines(lines):
+    """Subtitles: [{"start", "end", "text"}], in order and never two at once."""
+    out = []
+    for x in list(lines)[:500]:
+        start = number(x.get("start"), 0, 3600)
+        out.append({"start": start, "end": max(start + 0.2, number(x.get("end"), 0, 3600)),
+                    "text": str(x.get("text") or "")[:200]})
+    out.sort(key=lambda x: x["start"])
+    for a, b in zip(out, out[1:]):
+        a["end"] = min(a["end"], b["start"])
+    return out
 
 
 def takes(pr):
@@ -281,6 +319,20 @@ def best_file(pr, t):
     return draft
 
 
+def finished(pr):
+    """The whole video that subtitles and the cover are made from: the joined film,
+    or the only take. "sound" stays the same when a draft is remade in 1080p,
+    so that the subtitles are kept."""
+    parts = takes(pr)
+    if len(parts) == 1:
+        a = best_file(pr, parts[0])
+        sound = [pr["assets"].get("draft:" + parts[0]["id"], {}).get("file")]
+    else:
+        a = pr["assets"].get("film", {})
+        sound = a.get("drafts") or [a.get("file")]
+    return {"file": a["file"], "sound": sound} if a.get("file") and a.get("mode") == mode() else None
+
+
 def signature(pr, key):
     """Fingerprint of everything a result was made from, to spot outdated ones."""
     p, a = pr["project"], pr["assets"]
@@ -291,6 +343,8 @@ def signature(pr, key):
         parts = [take_prompt(pr, take_by_id(pr, tid)), a.get("character", {}).get("file")]
     elif kind == "final":
         parts = [a.get("draft:" + tid, {}).get("file")]
+    elif kind in ("subtitles", "cover"):
+        parts = [finished(pr), pr.get("lines") if kind == "subtitles" else pr.get("cover")]
     else:
         parts = [p["aspect"]] + [[t["seconds"], best_file(pr, t).get("file")] for t in takes(pr)]
     return hashlib.sha256(json.dumps([mode()] + parts).encode()).hexdigest()[:16]
@@ -304,11 +358,16 @@ def view(pr):
             tid = key.partition(":")[2]
             if tid and tid not in ids:
                 continue
-            assets[key] = {k: a.get(k) for k in ("status", "error", "file", "mode", "own", "quality")}
+            assets[key] = {k: a.get(k) for k in ("status", "error", "file", "mode", "own", "quality", "progress", "ideas")}
             assets[key]["outdated"] = bool(a.get("file")) and not a.get("own") and a.get("made_from") != signature(pr, key)
         projects = [{"id": x["id"], "title": x["project"]["title"], "film": bool(x["assets"].get("film", {}).get("file")),
                      "busy": any(a.get("status") == "working" for a in x["assets"].values())} for x in state["projects"]]
-        return {"id": pr["id"], "rev": pr["rev"], "projects": projects, "project": pr["project"], "starts": pr["starts"], "assets": assets, "mode": mode(),
+        done = finished(pr)
+        if done:
+            done = {"file": done["file"], "seconds": seconds_of(done["file"]), "heard": pr.get("heard") == done["sound"]}
+        return {"finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
+                "claude": bool(read_key("anthropic")),
+                "id": pr["id"], "rev": pr["rev"], "projects": projects, "project": pr["project"], "starts": pr["starts"], "assets": assets, "mode": mode(),
                 "prices": SERVICES[service()]["prices"], "service": service(),
                 "keys": [n for n in SERVICES if read_key(n)], "longest": LONGEST_TAKE}
 
@@ -531,6 +590,25 @@ def has_audio(path):
     return bool(re.search(r"Stream #.*Audio:", r.stderr))
 
 
+lengths = {}
+
+
+def seconds_of(name):
+    """Length of a video in the media folder."""
+    if name not in lengths:
+        r = subprocess.run([ffmpeg_path(), "-hide_banner", "-i", str(MEDIA / name)],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+        m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", r.stderr)
+        lengths[name] = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0
+    return lengths[name]
+
+
+def still(name, at, target, width=None):
+    """One frame of a video, as a picture."""
+    ffmpeg("-ss", max(0, min(at, seconds_of(name) - 0.2)), "-i", MEDIA / name, "-frames:v", 1,
+           *(["-vf", "scale=%d:-2" % width] if width else []), target)
+
+
 def practice_video(name, size, seconds, target):
     hue = int(hashlib.md5(name.encode()).hexdigest(), 16) % 360
     ffmpeg("-f", "lavfi", "-i", "testsrc2=s=%dx%d:r=24:d=%d,hue=h=%d:s=0.6" % (size + (seconds, hue)),
@@ -603,6 +681,7 @@ def make_final(pr, key, target):
 def make_film(pr, key, target):
     with lock:
         parts = [(n, t["seconds"], dict(best_file(pr, t))) for n, t in enumerate(takes(pr), 1)]
+        drafts = [pr["assets"].get("draft:" + t["id"], {}).get("file") for t in takes(pr)]
         sharp = all("final" in (f.get("file") or "") for _, _, f in parts)
         w, h = frame_size(pr, 1080 if sharp else 720)
     if not parts:
@@ -628,11 +707,119 @@ def make_film(pr, key, target):
     ffmpeg(*inputs, "-filter_complex", ";".join(chain), "-map", "[v]", "-map", "[a]", "-t", sum(d for _, d, _ in parts),
            "-c:v", "libx264", "-preset", "fast", "-crf", 19, "-c:a", "aac", "-b:a", "192k",
            "-movflags", "+faststart", target)
-    return {"quality": "1080p" if sharp else "Draft quality"}
+    return {"quality": "1080p" if sharp else "Draft quality", "drafts": drafts}
+
+
+def practice_lines(pr):
+    """Practice video has no speech, so take the words in quotes from the script."""
+    at, lines = 0, []
+    for s in pr["project"]["scenes"]:
+        said = " ".join(re.findall(r"[\"“]([^\"”]+)[\"”]", s["prompt"]))
+        if said:
+            lines.append({"start": at + 0.5, "end": at + s["seconds"] - 0.5, "text": said})
+        at += s["seconds"]
+    return lines
+
+
+def make_subtitles(pr, key, target):
+    """Listens to the video if that was not done yet, then draws the lines onto a copy of it."""
+    def tell(text):
+        pr["assets"][key]["progress"] = text
+    with lock:
+        video = finished(pr)
+        heard = video and pr.get("heard") == video["sound"]
+    if not video:
+        raise Problem("Finish the video first.")
+    source = MEDIA / video["file"]
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        if not heard:
+            if mode() == "practice":
+                lines = practice_lines(pr)
+            elif not has_audio(source):
+                raise Problem("This video has no sound.")
+            else:
+                model = finish.get_speech_model(DATA / "models", tell)
+                tell("Listening to the video…")
+                ffmpeg("-i", source, "-ac", 1, "-ar", 16000, folder / "sound.wav")
+                lines = finish.listen(folder / "sound.wav", model)
+            if not lines:
+                raise Problem("I heard no English speech in this video.")
+            with lock:
+                pr["lines"], pr["heard"] = clean_lines(lines), video["sound"]
+        tell("Putting the subtitles on the video…")
+        with lock:
+            lines, made_from = pr["lines"], signature(pr, key)
+        still(video["file"], 0, folder / "size.png")
+        w, h = finish.picture_size(folder / "size.png")
+        strip, letters = round(h * (0.2 if h > w else 0.3)) // 2 * 2, round(min(w, h) * 0.066)
+        # One see-through picture for each line and one empty one for the pauses, played in turn.
+        finish.subtitle_strip("", w, strip, letters).save(folder / "none.png")
+        play, at = ["ffconcat version 1.0"], 0
+        for n, x in enumerate(lines):
+            if x["end"] <= x["start"] or not x["text"].strip():
+                continue
+            finish.subtitle_strip(x["text"], w, strip, letters).save(folder / ("%d.png" % n))
+            if x["start"] > at:
+                play += ["file none.png", "duration %.3f" % (x["start"] - at)]
+            play += ["file %d.png" % n, "duration %.3f" % (x["end"] - x["start"])]
+            at = x["end"]
+        play += ["file none.png", "duration 1", "file none.png"]
+        (folder / "play.txt").write_text("\n".join(play), "utf-8")
+        # Above the bottom of a tall video, where Instagram and YouTube put their own buttons and text.
+        middle = 0.7 if h > w else 0.84
+        ffmpeg("-i", source, "-f", "concat", "-i", folder / "play.txt", "-filter_complex",
+               "[1:v]format=rgba[s];[0:v][s]overlay=0:%d:eof_action=pass,format=yuv420p[v]" % (h * middle - strip / 2),
+               "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "fast", "-crf", 18, "-c:a", "copy",
+               "-movflags", "+faststart", target)
+    return {"made_from": made_from, "progress": None}
+
+
+def draw_cover(pr, cover):
+    """Drawn at once, because it takes under a second and costs nothing."""
+    with lock:
+        pr["cover"] = clean_cover(cover)
+        save_state()
+    with drawing, tempfile.TemporaryDirectory() as folder:
+        with lock:  # the newest wish, if several were waiting
+            video, cover, made_from = finished(pr), dict(pr["cover"]), signature(pr, "cover")
+            old = pr["assets"].get("cover", {})
+        if not video:
+            raise Problem("Finish the video first.")
+        if old.get("made_from") == made_from:
+            return
+        name = "cover-%s-%d.jpg" % (pr["id"], time.time() * 1000)
+        still(video["file"], cover["at"], Path(folder) / "still.png")
+        finish.draw_cover(Path(folder) / "still.png", cover["text"], cover["place"], frame_size(pr, 1080), MEDIA / name)
+        with lock:
+            pr["assets"]["cover"] = {"status": "ready", "file": name, "made_from": made_from, "mode": mode()}
+            save_state()
+        if old.get("file"):  # only the previous drawing of the same cover
+            (MEDIA / old["file"]).unlink(missing_ok=True)
+
+
+def make_ideas(pr, key, target):
+    with lock:
+        video, p = finished(pr), pr["project"]
+        spoken = "\n".join(x["text"] for x in pr.get("lines") or []) if video and pr.get("heard") == video["sound"] else ""
+        script = "\n".join([p["title"], p["character"]] + ["%s: %s" % (s["title"], s["prompt"]) for s in p["scenes"]])
+    if not video:
+        raise Problem("Finish the video first.")
+    if not read_key("anthropic"):
+        raise Problem("Add your Anthropic key first.")
+    stills, length = [], seconds_of(video["file"])
+    with tempfile.TemporaryDirectory() as folder:
+        for n in range(12):
+            at, f = round(length * (n + 0.5) / 12, 2), Path(folder) / ("%d.jpg" % n)
+            still(video["file"], at, f, 400)
+            stills.append((at, f.read_bytes()))
+    return {"ideas": finish.suggest(read_key("anthropic"), script, spoken, stills)}
 
 
 MAKERS = {"character": (make_character, "jpg"), "draft": (make_draft, "mp4"),
-          "final": (make_final, "mp4"), "film": (make_film, "mp4")}
+          "final": (make_final, "mp4"), "film": (make_film, "mp4"),
+          "subtitles": (make_subtitles, "mp4"), "ideas": (make_ideas, None)}
+WHOLE = ("character", "film", "subtitles", "ideas")  # made once for a video, not once for each part
 
 
 def work(pr, key):
@@ -643,12 +830,12 @@ def work(pr, key):
             a = pr["assets"][key]
             made_from = a.setdefault("next_made_from", signature(pr, key))
             made_mode = mode()
-        name = "%s-%s-%d.%s" % (key.replace(":", "-"), pr["id"], time.time() * 1000, ext)
+        name = "%s-%s-%d.%s" % (key.replace(":", "-"), pr["id"], time.time() * 1000, ext) if ext else ""
         extra = maker(pr, key, MEDIA / name) or {}
         with lock:
             for old in ("pending", "next_made_from", "next_seconds", "own", "draft_id", "expires", "service"):
                 a.pop(old, None)
-            a.update(extra, status="ready", file=name, made_from=made_from, mode=made_mode, error=None)
+            a.update(dict({"made_from": made_from}, **extra), status="ready", file=name, mode=made_mode, error=None)
     except Exception as e:  # shown next to the take; one failing must not stop the others
         with lock:
             a = pr["assets"][key]
@@ -687,13 +874,13 @@ def start(pr, kind, ids):
         for s in (s for i in ids for s in take_by_id(pr, i)["scenes"]):
             if not s["prompt"].strip():
                 raise Problem("Write what happens in “%s” first." % s["title"])
-    keys = [kind] if kind in ("character", "film") else [kind + ":" + take_by_id(pr, i)["id"] for i in ids]
+    keys = [kind] if kind in WHOLE else [kind + ":" + take_by_id(pr, i)["id"] for i in ids]
     with lock:
         for key in keys:
             a = pr["assets"].setdefault(key, {})
             if a.get("status") == "working":
                 continue
-            a.update(status="working", error=None)
+            a.update(status="working", error=None, progress=None)
             pool.submit(work, pr, key)
         save_state()
 
@@ -856,6 +1043,19 @@ class Handler(BaseHTTPRequestHandler):
                 with lock:
                     set_project(pr, dict(pr["project"], **parsed))
                     save_state()
+            elif path == "/api/lines":
+                with lock:
+                    pr["lines"] = clean_lines(body["lines"])
+                    save_state()
+            elif path == "/api/cover":
+                draw_cover(pr, body)
+            elif path == "/api/key" and body.get("service") == "anthropic":
+                key = str(body.get("key") or "").strip()
+                if key:
+                    if not re.fullmatch(r"[\x21-\x7e]{10,2000}", key):
+                        raise Problem("That does not look like a key.")
+                    finish.check_claude_key(key)
+                write_key("anthropic", key)
             elif path == "/api/key":
                 name, key = str(body.get("service")), str(body.get("key") or "").strip()
                 if name not in SERVICES:
