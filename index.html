@@ -50,6 +50,7 @@ button:disabled{opacity:.45;cursor:default}
 .series{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-bottom:16px}.series label{margin:0;min-width:220px}
 .shelf{margin-bottom:24px}.shelf summary{cursor:pointer}.shelf summary h2{display:inline}
 .angles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.angles span{position:relative;width:56px;height:56px}.angles img{width:100%;height:100%;object-fit:cover;border-radius:4px}.card .angles button{position:absolute;top:-6px;right:-6px;margin:0;padding:0;width:22px;height:22px;border-radius:50%;line-height:1}
+.things label{display:inline-block;margin:0 16px 4px 0;color:var(--ink)}
 .tag{font-size:14px;color:var(--go);margin:0 0 8px}
 .ask{border-color:var(--taxi);border-width:2px;margin-bottom:24px}.ask .one{display:grid;grid-template-columns:1fr;gap:10px;padding:14px 0;border-top:1px solid var(--line)}.ask .one.seen{grid-template-columns:84px 1fr}.ask .one h3{margin:0 0 4px;font-size:16px}.ask .one>img{width:84px;border-radius:6px}.ask label{margin:8px 0}.ask button{margin:0 6px 6px 0}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;margin:12px 0}
@@ -81,13 +82,13 @@ dialog::backdrop{background:#0008}
   </section>
   <details class="block shelf" id="shelf">
     <summary><h2>Shared by this series</h2> <span class="note" id="shelfCount"></span></summary>
-    <p class="note">People and places that every video of this series can use. A scene uses a place that you choose for it, and everyone who is named in it.</p>
+    <p class="note">People, places and things that every video of this series can use. A scene uses a place that you choose for it, and everyone and everything that is named in it.</p>
     <label>Name of the series<input id="seriesTitle" maxlength="80"></label>
     <label>End screen of every video, shown for 3 seconds after it. Leave it empty for none.<textarea id="seriesEnding" rows="2" maxlength="160"></textarea></label>
     <div class="cards" id="library"></div>
     <div class="blockEnd"><span class="err" id="libraryErr" role="alert"></span>
-      <button id="addPerson">Add a person</button><button id="addPlaces">Add pictures of places</button>
-      <input type="file" id="placeFiles" accept="image/*" multiple hidden><input type="file" id="itemFile" accept="image/*" multiple hidden><input type="file" id="askFile" accept="image/*" hidden></div>
+      <button id="addPerson">Add a person</button><button id="addPlaces">Add pictures of places</button><button id="addThings">Add a thing, such as a bag</button>
+      <input type="file" id="thingFile" accept="image/*" hidden><input type="file" id="placeFiles" accept="image/*" multiple hidden><input type="file" id="itemFile" accept="image/*" multiple hidden><input type="file" id="askFile" accept="image/*" hidden></div>
   </details>
   <nav class="videos" aria-label="Videos of this series"><span id="videos"></span><button id="newVideo">+ New video</button><button id="copyVideo">Copy this one</button></nav>
   <section class="setup">
@@ -265,7 +266,7 @@ function open(j) {
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'series', 'lead', 'questions']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions']) S[k] = j[k];
   if (!endTimer && !endSaving) { S.ending = j.ending; S.ending_text = j.ending_text; S.all_series = j.all_series; }
   if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
     && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
@@ -335,7 +336,7 @@ function buildScenes() {
       el('a', {id: 'g-' + t.id, className: 'button', textContent: 'Download', hidden: true}),
       el('button', {id: 'd-' + t.id, onclick: () => make('draft', [t.id])}),
       el('button', {id: 'q-' + t.id, onclick: () => make('final', [t.id])}),
-      el('div', {className: 'note', id: 'n-' + t.id}), el('div', {className: 'versions', id: 'v-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id})),
+      el('div', {className: 'note', id: 'n-' + t.id}), el('div', {className: 'note', id: 'r-' + t.id}), el('div', {className: 'versions', id: 'v-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id})),
     el('div', {}, ...t.scenes.map(s => {
       const i = all.indexOf(s);
       const bind = (e, prop, read) => { e.dataset.field = prop + s.id; e.oninput = () => { s[prop] = read(e); later(); }; return e; };
@@ -349,6 +350,7 @@ function buildScenes() {
         el('label', {}, 'What happens, what is said, how the camera moves', bind(el('textarea', {value: s.prompt, rows: 4}), 'prompt', e => e.value)),
         el('div', {className: 'row'}, el('label', {className: 'grow', id: 'pl-' + s.id}, 'Place', bind(el('select'), 'place', e => e.value)),
           el('span', {className: 'note grow', id: 'pp-' + s.id})),
+        el('fieldset', {className: 'things', id: 'th-' + s.id}),
         ...(i && S.project.split === 'manual' ? [el('label', {}, bind(el('input', {type: 'checkbox', checked: s.cut}), 'cut', e => e.checked), 'Start a new part here')] : []),
         el('div', {className: 'row'},
           el('button', {textContent: 'Move up', disabled: !i, onclick: () => move(-1)}),
@@ -413,6 +415,9 @@ function paint() {
     $('q-' + t.id).textContent = `Make 1080p (${cost('final', [t])})`;
     $('q-' + t.id).disabled = busy(t) || !has(d) || usable(q) || tooLate(asset(d));
     $('n-' + t.id).textContent = busy(t) ? '' : has(d) && !usable(d) ? 'This was filmed before your last change.' : usable(q) ? 'Showing 1080p.' : has(d) ? 'Showing the 480p draft.' : '';
+    const n9 = S.pictures[t.id], left = n9 ? [...n9.missing, ...(n9.angles ? [n9.angles === 1 ? 'one other angle' : `${n9.angles} other angles`] : [])] : [];
+    $('r-' + t.id).textContent = !n9 || n9.used < 2 ? '' : `Sends ${n9.used} of ${n9.most} possible pictures to the model.` + (left.length ? ` No room for: ${left.join(', ')}.` : '');
+    $('r-' + t.id).className = n9?.missing.length ? 'err' : 'note';
     paintVersions($('v-' + t.id), d, busy(t));
     $('e-' + t.id).textContent = asset(q).error || asset(d).error || '';
   });
@@ -495,7 +500,7 @@ async function pickVersion(key, file) {
 
 // ---------- places and other people ----------
 const pictured = a => a.file && (a.own || a.mode === S.mode);
-const named = a => a.name.trim() || (a.key.startsWith('place') ? 'Unnamed place' : 'Unnamed person');
+const named = a => a.name.trim() || (a.key.startsWith('place') ? 'Unnamed place' : a.key.startsWith('thing') ? 'Unnamed thing' : 'Unnamed person');
 let itemTimer = {}, itemFor = null, itemAngle = false, titleTimer = null;
 async function change(body) {
   $('libraryErr').textContent = '';
@@ -504,7 +509,7 @@ async function change(body) {
 function editItem(a, prop, value) {
   a[prop] = value;
   clearTimeout(itemTimer[a.key]);
-  itemTimer[a.key] = setTimeout(() => { delete itemTimer[a.key]; change({action: 'edit', key: a.key, name: a.name, about: a.about}); }, 500);
+  itemTimer[a.key] = setTimeout(() => { delete itemTimer[a.key]; change({action: 'edit', key: a.key, name: a.name, about: a.about, owner: a.owner}); }, 500);
 }
 async function sendPicture(key, file, angle) {
   const r = await fetch('/api/library-picture?' + new URLSearchParams({project: S.id, key, ...(angle ? {angle: 1} : {}), name: file.name.replace(/\.[^.]*$/, '').replace(/[_-]+/g, ' ')}),
@@ -521,7 +526,7 @@ function paintLibrary() {
   const box = $('library'), typing = box.contains(document.activeElement) && document.activeElement.matches('input,textarea');
   const now = JSON.stringify([S.library, S.mode, S.prices.character, S.lead]);
   const count = (kind, one, many) => { const n = S.library.filter(a => a.key.startsWith(kind)).length; return `${n} ${n === 1 ? one : many}`; };
-  $('shelfCount').textContent = `${count('person', 'person', 'people')}, ${count('place', 'place', 'places')}`;
+  $('shelfCount').textContent = `${count('person', 'person', 'people')}, ${count('place', 'place', 'places')}, ${count('thing', 'thing', 'things')}`;
   const seriesNow = JSON.stringify([S.all_series, S.series]);
   if ($('seriesPick').dataset.now !== seriesNow) {
     $('seriesPick').dataset.now = seriesNow;
@@ -532,14 +537,16 @@ function paintLibrary() {
   if (box.dataset.now !== now && !typing && !Object.keys(itemTimer).length) {
     box.dataset.now = now;
     box.replaceChildren(...S.library.map(a => {
-      const person = a.key.startsWith('person'), busy = a.status === 'working';
+      const person = a.key.startsWith('person'), thing = a.key.startsWith('thing'), busy = a.status === 'working';
       return el('div', {className: 'card'},
         el('div', {className: 'frame'}, busy ? 'Making the picture…' : pictured(a) ? el('img', {src: '/media/' + a.file, alt: ''}) : 'No picture yet'),
         ...(a.more.length ? [el('div', {className: 'angles'}, ...a.more.map(f => el('span', {}, el('img', {src: '/media/' + f, alt: 'Another angle'}),
           el('button', {textContent: '×', title: 'Remove this picture', ariaLabel: 'Remove this picture', onclick: () => change({action: 'remove-angle', key: a.key, file: f})}))))] : []),
         ...(a.key === S.lead ? [el('p', {className: 'tag', textContent: 'Main character of this video'})] : a.only ? [el('p', {className: 'tag', textContent: 'Only in this video'})] : []),
-        el('label', {}, person ? 'Name, as in the scenario' : 'Place', el('input', {value: a.name, maxLength: 60, oninput: e => editItem(a, 'name', e.target.value)})),
+        el('label', {}, person || thing ? 'Name, as in the scenario' : 'Place', el('input', {value: a.name, maxLength: 60, oninput: e => editItem(a, 'name', e.target.value)})),
         el('label', {}, person ? 'What they look like' : 'Details to keep (optional)', el('textarea', {value: a.about, rows: 2, maxLength: 1000, oninput: e => editItem(a, 'about', e.target.value)})),
+        ...(thing ? [el('label', {}, 'Belongs to', el('select', {onchange: e => { a.owner = e.target.value || null; e.target.blur(); change({action: 'edit', key: a.key, name: a.name, about: a.about, owner: a.owner}); }},
+          ...[['', 'Nobody in particular'], ...S.library.filter(x => x.key.startsWith('person')).map(x => [x.key, named(x)])].map(([value, textContent]) => el('option', {value, textContent, selected: value === (a.owner || '')}))))] : []),
         ...(person ? [el('button', {textContent: `${pictured(a) ? 'Make again' : 'Make a picture'} (${money(S.prices.character)})`, disabled: busy,
           onclick: async () => { clearTimeout(itemTimer[a.key]); delete itemTimer[a.key]; await change({action: 'edit', key: a.key, name: a.name, about: a.about}); if (!$('libraryErr').textContent) change({action: 'make', key: a.key}); }})] : []),
         el('button', {textContent: pictured(a) ? 'Change picture' : 'Use my picture', disabled: busy, onclick: () => { itemFor = a.key; itemAngle = false; $('itemFile').multiple = false; $('itemFile').click(); }}),
@@ -550,9 +557,21 @@ function paintLibrary() {
     }));
   }
   const places = S.library.filter(a => a.key.startsWith('place')), byKey = Object.fromEntries(S.library.map(a => [a.key, a]));
+  const things = S.library.filter(a => a.key.startsWith('thing'));
   for (const s of S.project.scenes) {
-    const label = $('pl-' + s.id), linked = S.cast[s.id] || {people: []};
+    const label = $('pl-' + s.id), linked = S.cast[s.id] || {people: [], things: []};
     if (!label) continue;
+    const box = $('th-' + s.id), list = JSON.stringify(things.map(a => [a.key, named(a)]));
+    box.hidden = !things.length;
+    if (box.dataset.now !== list) {
+      box.dataset.now = list;
+      box.replaceChildren(el('legend', {textContent: 'Things in this scene. The app ticks those that the text mentions.'}), ...things.map(a => {
+        const tick = el('input', {type: 'checkbox', onchange: () => { s.things = {...s.things, [a.key]: tick.checked}; later(); }});
+        tick.dataset.thing = a.key;
+        return el('label', {}, tick, named(a));
+      }));
+    }
+    for (const tick of box.querySelectorAll('input')) tick.checked = s.things?.[tick.dataset.thing] ?? linked.things.includes(tick.dataset.thing);
     const select = label.querySelector('select'), found = s.place === 'auto' && byKey[linked.place];
     const options = [['', 'As described in the text'], ['auto', found ? `Automatic: ${named(found)}` : 'Automatic, by the scene title'], ...places.map(a => [a.key, named(a)])];
     label.hidden = !places.length;
@@ -568,6 +587,9 @@ function paintLibrary() {
 }
 $('addPerson').onclick = () => change({action: 'add', kind: 'person'});
 $('addPlaces').onclick = () => $('placeFiles').click();
+$('addThings').onclick = () => $('thingFile').click();
+$('thingFile').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; const before = S.library.length; await sendPictures('thing', files);
+  if (S.library.length > before) { const name = $('library').lastChild.querySelector('input'); name.focus(); name.select(); } }; // the file name is rarely the right name
 $('placeFiles').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; await sendPictures('place', files); };
 $('itemFile').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; await sendPictures(itemFor, files, itemAngle); };
 $('shelf').open = localStorage.shelf !== 'closed';

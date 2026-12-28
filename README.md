@@ -51,7 +51,7 @@ the video by the app in step 3.
 
 ## Series
 
-A series holds videos that share people and places. Every video belongs to one, and "+ New series" starts another. A new video
+A series holds videos that share people, places and things. Every video belongs to one, and "+ New series" starts another. A new video
 keeps the main character, the look and the shape of the one you have open. "Someone from this series" makes any of its people the main character.
 
 - **People.** They are used in every scene that names them. When a scenario brings somebody new, the app asks whether they will appear
@@ -59,9 +59,11 @@ keeps the main character, the look and the shape of the one you have open. "Some
   Claude also finds people who say nothing and suggests how they look, for about a cent.
 - **Places.** Scenes with the name of a place in their title use its picture. You can also choose the place for each scene.
   Up to five pictures from different angles help the model keep a room the same.
+- **Things**, such as a bag that has to look the same in every video. A scene uses a thing that its text names. If the thing belongs
+  to somebody, one word is enough when they are in the scene: "Dana puts down the bag". You can switch it for each scene.
 
-One take can use nine pictures, counting the main character. Everybody and every place gets one first, and other angles fill what
-is left. Pictures need at least 300 pixels on each side. A new avatar does not change videos that are already filmed with their main character.
+One take can use nine pictures, counting the main character. Everybody, every place and every thing gets one first, and other angles
+fill what is left. The page shows the count and says what did not fit. Pictures need at least 300 pixels on each side. A new avatar does not change videos that are already filmed with their main character.
 
 ## Subtitles, end screen, cover picture and texts
 

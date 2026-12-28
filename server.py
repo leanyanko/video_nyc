@@ -194,6 +194,8 @@ def clean_project(p):
             "cut": bool(s.get("cut")),
             # A place from the library, "" for none, or "auto" to find it by the scene's title.
             "place": s["place"] if re.fullmatch(r"auto|place:[a-z0-9]+", str(s.get("place"))) else "",
+            # Things that the person switched on or off here. The others are found by the text; see cast().
+            "things": {k: bool(v) for k, v in list(dict(s.get("things") or {}).items())[:50] if re.fullmatch(r"thing:[a-z0-9]+", k)},
         })
     try:
         length = int(p["length"])
@@ -316,9 +318,10 @@ def best_split(scenes):
 
 # ---------- series and what their videos share ----------
 # state["series"] = [{"id", "title"}], and every video and every library item has a "series".
-# state["library"]["assets"] = {"person:<id>" or "place:<id>": {"name", "about", "file", "series", ...}}.
+# state["library"]["assets"] = {"person:<id>", "place:<id>" or "thing:<id>": {"name", "about", "file", "series", ...}}.
 # It has the shape of a project, so that work() can make a picture for it. More fields of an item:
-#   "more": other pictures of a place, from different angles
+#   "more": other pictures of a place or a thing, from different angles
+#   "owner": the library key of the person that a thing belongs to
 #   "only": the id of the one video that a person appears in
 # A video's "lead" is the library key of its main character, or "" if that person stays out of the library.
 # The video keeps its own copy of the picture, so a new avatar doesn't make finished videos outdated.
@@ -329,7 +332,8 @@ def best_split(scenes):
 ENDING = "To be continued…\nStay tuned for what happens next"
 ENDING_SECONDS = 3
 NAMELESS = "Main character"  # what a main character is called until they get a name
-MOST_ANGLES = 5  # pictures of one place
+MOST_ANGLES = 5  # pictures of one place or thing
+BAGS = {"bag", "handbag", "purse", "tote", "clutch"}  # words that scripts swap freely
 
 
 def library():
@@ -491,9 +495,22 @@ def answer(pr, body):
         raise Problem("Unknown answer.")
 
 
+def has_thing(item, words, present):
+    """Is this thing in a scene? Yes if the scene names it, such as "Blue Moon bag" or only "Blue Moon".
+    If the person it belongs to is there, one word of the name is enough: "Dana puts down the bag"."""
+    name = item["name"].strip()
+    brand = name.rpartition(" ")[0]
+    if scenario.mentions(name, words) or (" " in brand and scenario.mentions(brand, words)):
+        return True
+    parts = set(re.findall(r"\w{3,}", name.lower()))
+    if parts & BAGS:
+        parts |= BAGS
+    return item.get("owner") in present and any(re.search(r"\b%s(?:s|es)?\b" % re.escape(w), words, re.I) for w in parts)
+
+
 def cast(pr):
-    """{scene id: {"place": library key or None, "people": [library keys]}}.
-    People are found by their name in the scene."""
+    """{scene id: {"place": library key or None, "people": [library keys], "things": [library keys]}}.
+    People are found by their name in the scene, things by has_thing() unless the person switched them."""
     items, out, before = shelf(pr), {}, None
     for s in pr["project"]["scenes"]:
         place = s["place"]
@@ -508,9 +525,12 @@ def cast(pr):
         place = place if place in items else None
         before = place
         words = s["title"] + "\n" + s["prompt"]
-        out[s["id"]] = {"place": place, "people": [
-            k for k, a in items.items() if k.startswith("person:") and k != pr.get("lead")
-            and a["name"] != NAMELESS and scenario.mentions(a["name"], words)]}
+        people = [k for k, a in items.items() if k.startswith("person:") and k != pr.get("lead")
+                  and a["name"] != NAMELESS and scenario.mentions(a["name"], words)]
+        present = people + ([pr["lead"]] if pr.get("lead") else [])
+        out[s["id"]] = {"place": place, "people": people, "things": [
+            k for k, a in items.items() if k.startswith("thing:")
+            and s.get("things", {}).get(k, bool(a["name"].strip()) and has_thing(a, words, present))]}
     return out
 
 
@@ -518,18 +538,32 @@ def has_picture(item):
     return bool(item.get("file")) and (item.get("own") or item.get("mode") == mode())
 
 
-def references(pr, t):
-    """[(number, library key, file)] of the pictures sent along with a take. Number 1 is the main character.
-    Everybody and every place gets one picture first. Then other angles of the places fill what is left."""
+def wanted_pictures(pr, t):
+    """[(library key, file)] of every picture that would help a take, the most important ones first:
+    one of everybody, every place and every thing, and then their other angles."""
     items, linked, keys = library()["assets"], cast(pr), []
-    for s in t["scenes"]:
-        for key in linked[s["id"]]["people"] + [linked[s["id"]]["place"]]:
-            if key and key not in keys and has_picture(items[key]):
-                keys.append(key)
+    for key in [k for s in t["scenes"] for k in linked[s["id"]]["people"] + [linked[s["id"]]["place"]]] + [
+            k for s in t["scenes"] for k in linked[s["id"]]["things"]]:
+        if key and key not in keys and has_picture(items[key]):
+            keys.append(key)
     pictures = [(key, items[key]["file"]) for key in keys]
     for n in range(MOST_ANGLES - 1):
         pictures += [(key, items[key]["more"][n]) for key in keys if len(items[key].get("more", [])) > n]
-    return [(n, key, file) for n, (key, file) in enumerate(pictures[:MOST_PICTURES - 1], 2)]
+    return pictures
+
+
+def references(pr, t):
+    """[(number, library key, file)] of the pictures sent along with a take. Number 1 is the main character."""
+    return [(n, key, file) for n, (key, file) in enumerate(wanted_pictures(pr, t)[:MOST_PICTURES - 1], 2)]
+
+
+def picture_count(pr, t):
+    """For the page: how many pictures a take uses, and what did not fit."""
+    everything, items = wanted_pictures(pr, t), library()["assets"]
+    sent, rest = everything[:MOST_PICTURES - 1], everything[MOST_PICTURES - 1:]
+    missing = [k for k in dict.fromkeys(k for k, _ in rest) if k not in [x for x, _ in sent]]
+    return {"used": len(sent) + 1, "most": MOST_PICTURES, "missing": [items[k]["name"] or "Unnamed" for k in missing],
+            "angles": len(rest) - len(missing)}
 
 
 def take_by_id(pr, tid):
@@ -549,6 +583,7 @@ def take_prompt(pr, t):
     for n, s in enumerate(t["scenes"], 1):
         place = linked[s["id"]]["place"]
         where = ", in %s (%s)" % (items[place]["name"] or "the place", pictures[place]) if place in pictures else ""
+        where += "".join(", with %s (%s)" % (items[k]["name"] or "the thing", pictures[k]) for k in linked[s["id"]]["things"] if k in pictures)
         shots.append("Shot %d, %d–%d s%s: %s" % (n, at, at + s["seconds"], where, s["prompt"] or s["title"]))
         at += s["seconds"]
     joined = "%d shots joined by hard cuts" % len(shots) if len(shots) > 1 else "one shot, no cuts"
@@ -563,6 +598,16 @@ def take_prompt(pr, t):
             known.append("%s: the person in %s, with the same face and hair in every shot. %s" % (name, pictures[key], about))
         elif about:
             known.append("%s: %s" % (name, about))
+    for key in dict.fromkeys(k for s in t["scenes"] for k in linked[s["id"]]["things"]):
+        name, about, owner = items[key]["name"] or "The thing", items[key]["about"], items[key].get("owner")
+        whose = "" if owner not in items else " It belongs to %s." % (
+            "the main character" if owner == pr.get("lead") else items[owner]["name"] or "somebody")
+        if key in pictures:
+            known.append("%s: the object in %s%s. Wherever it is seen it is this same object, with exactly this shape, size, color, "
+                         "material and lettering.%s %s" % (name, pictures[key], ", which show it from different angles" if len(numbers[key]) > 1 else "",
+                                                           whose, about))
+        elif about:
+            known.append("%s: %s%s" % (name, about, whose))
     words = "\n".join(s["title"] + "\n" + s["prompt"] for s in t["scenes"])
     known += ["%s is the main character." % n for n in lead_names(pr) if scenario.mentions(n, words)]
     # Scenarios often put a name before each spoken line. Older texts say it in the sentence.
@@ -643,13 +688,13 @@ def view(pr):
         done = finished(pr)
         if done:
             done = {"file": done["file"], "seconds": seconds_of(done["file"]), "heard": pr.get("heard") == done["sound"]}
-        items = [dict({k: a.get(k) for k in ("name", "about", "status", "error", "file", "mode", "own", "only")}, key=key, more=a.get("more", []))
+        items = [dict({k: a.get(k) for k in ("name", "about", "status", "error", "file", "mode", "own", "only", "owner")}, key=key, more=a.get("more", []))
                  for key, a in shelf(pr).items()]
         return {"library": items, "most_angles": MOST_ANGLES, "all_series": [dict(x, ending=x.get("ending", ENDING)) for x in state["series"]],
                 "ending": dict({"use": "series", "text": ""}, **pr.get("ending", {})), "ending_text": ending_text(pr),
                 "series": pr["series"],
                 "lead": pr.get("lead") if pr.get("lead") in library()["assets"] else "", "questions": questions(pr),
-                "cast": cast(pr), "finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
+                "cast": cast(pr), "pictures": {t["id"]: picture_count(pr, t) for t in takes(pr)}, "finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
                 "post": clean_post(pr.get("post", {})), "old_post": "old_post" in pr,
                 "post_limits": dict(finish.POST_LIMITS, hashtags=finish.INSTAGRAM_HASHTAGS),
                 "claude": bool(read_key("anthropic")),
@@ -1423,10 +1468,10 @@ def use_own_picture(pr, raw):
 
 
 def use_library_picture(pr, key, title, raw, angle):
-    """key = an item of the library, or "place" or "person" for a new one called title.
-    angle = one more picture of a place, instead of a new first one."""
+    """key = an item of the library, or "place", "thing" or "person" for a new one called title.
+    angle = one more picture of a place or a thing, instead of a new first one."""
     name = "%s-%s-%d.jpg" % (key.replace(":", "-"), os.urandom(2).hex(), time.time() * 1000)
-    if not re.fullmatch(r"(person|place)(:[a-z0-9]+)?", key):
+    if not re.fullmatch(r"(person|place|thing)(:[a-z0-9]+)?", key):
         raise Problem("Unknown item.")
     save_picture(raw, name)
     with lock:
@@ -1435,9 +1480,9 @@ def use_library_picture(pr, key, title, raw, angle):
         item = shelf(pr).get(key)
         if not item or item["status"] == "working":
             raise Problem("Its picture is being made right now, or it was removed. Reload the page.")
-        if angle and key.startswith("place:") and item.get("file"):
+        if angle and not key.startswith("person:") and item.get("file"):
             if len(item.get("more", [])) >= MOST_ANGLES - 1:
-                raise Problem("A place can have %d pictures." % MOST_ANGLES)
+                raise Problem("This can have %d pictures." % MOST_ANGLES)
             item.setdefault("more", []).append(name)
         else:
             item.update(status="ready", file=name, own=True, mode=mode(), error=None)
@@ -1462,6 +1507,8 @@ def change_library(pr, body):
         raise Problem("This was removed. Reload the page.")
     if action == "edit":
         item.update(name=str(body.get("name") or "")[:60], about=str(body.get("about") or "")[:1000])
+        if key.startswith("thing:"):
+            item["owner"] = body.get("owner") if body.get("owner") in shelf(pr) else None
     elif action == "keep":  # somebody who was only in this video
         item.pop("only", None)
     elif item["status"] == "working":
