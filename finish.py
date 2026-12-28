@@ -1,0 +1,452 @@
+"""Subtitles and cover pictures for a finished video. server.py uses these.
+
+The packages from requirements.txt are imported where they are needed, so the
+rest of the app works without them.
+"""
+import base64
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tarfile
+import urllib.request
+from pathlib import Path
+
+FONT = Path(__file__).resolve().parent / "Montserrat.ttf"
+YELLOW = (255, 200, 20)
+
+# NVIDIA Parakeet TDT 0.6B v2, an open speech model for English (CC-BY-4.0),
+# in the form the sherpa-onnx project publishes. It runs on this computer.
+SPEECH_MODEL = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
+SPEECH_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/%s.tar.bz2" % SPEECH_MODEL
+SPEECH_SHA256 = "32138e576b4f074155bb3c51f3a7c242c741948b5fce2c6e670cfbf43ccd4775"
+SPEECH_FILES = ("encoder.int8.onnx", "encoder.int8.weights", "decoder.int8.onnx",
+                "joiner.int8.onnx", "tokens.txt", "ort.config")
+
+CLAUDE = "claude-opus-5-6"
+
+
+class Problem(Exception):
+    """An error worth showing to the person as it is."""
+
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code
+
+
+def missing(e):
+    return Problem("A package is missing (%s). Close the app and start it again with start.command while you are "
+                   "online, so that it can install it." % e.name)
+
+
+# ---------- speech to text ----------
+
+def get_speech_model(folder, tell):
+    """Downloads the model the first time. tell(text) reports progress."""
+    home = folder / SPEECH_MODEL
+    if home.is_dir():
+        return home
+    folder.mkdir(parents=True, exist_ok=True)
+    archive, unpacked = folder / "download.part", folder / "unpacking"
+    digest, done, shown = hashlib.sha256(), 0, -1
+    try:
+        with urllib.request.urlopen(SPEECH_URL, timeout=60) as r, open(archive, "wb") as f:
+            total = int(r.headers.get("Content-Length") or 0)
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+                digest.update(chunk)
+                done += len(chunk)
+                if done // 10_000_000 != shown:
+                    shown = done // 10_000_000
+                    tell("Downloading the speech model, once only: %d of %d MB" % (done / 1e6, total / 1e6))
+        if digest.hexdigest() != SPEECH_SHA256:
+            raise Problem("The speech model did not download completely. Try again.")
+        tell("Unpacking the speech model…")
+        unpacked.mkdir(exist_ok=True)
+        with tarfile.open(archive, "r:bz2") as tar:
+            for item in tar:
+                name = Path(item.name).name
+                if item.isfile() and name in SPEECH_FILES:
+                    with tar.extractfile(item) as source, open(unpacked / name, "wb") as f:
+                        while True:
+                            chunk = source.read(1 << 20)
+                            if not chunk:
+                                break
+                            f.write(chunk)
+        unpacked.rename(home)
+    except OSError as e:
+        raise Problem("The speech model could not be downloaded: %s" % e)
+    finally:
+        archive.unlink(missing_ok=True)
+    return home
+
+
+def listen(wav, model):
+    """Runs this file as its own program, so the model's memory is freed afterwards."""
+    r = subprocess.run([sys.executable, __file__, str(wav), str(model)], stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, encoding="utf-8")
+    if r.returncode:
+        if "ModuleNotFoundError" in r.stderr:
+            raise missing(ImportError(name="sherpa-onnx"))
+        raise Problem("The speech model stopped: " + r.stderr.strip()[-300:])
+    return to_lines(json.loads(r.stdout.splitlines()[-1]))
+
+
+def transcribe(wav, model):
+    """[[start, end, word], ...] from a 16 kHz mono file."""
+    import wave
+    import numpy
+    import sherpa_onnx
+    with wave.open(wav) as w:
+        sound = numpy.frombuffer(w.readframes(w.getnframes()), numpy.int16).astype(numpy.float32) / 32768
+    files = {n: "%s/%s.int8.onnx" % (model, n) for n in ("encoder", "decoder", "joiner")}
+    reader = sherpa_onnx.OfflineRecognizer.from_transducer(
+        tokens=model + "/tokens.txt", num_threads=4, model_type="nemo_transducer", **files)
+    stream = reader.create_stream()
+    stream.accept_waveform(16000, sound)
+    reader.decode_stream(stream)
+    words = []
+    for token, at in zip(stream.result.tokens, stream.result.timestamps):
+        if token.startswith(" ") or not words:
+            words.append([at, at + 0.3, token.strip()])
+        else:
+            words[-1][2] += token
+            if re.search(r"\w", token):  # a full stop can be timed long after the word it ends
+                words[-1][1] = at + 0.3
+    return words
+
+
+def to_lines(words, longest=36):
+    """Groups words into short subtitles: a new one after a sentence or a pause,
+    and long sentences cut near the middle, at a comma if there is one."""
+    phrases = []
+    for w in words:
+        if not phrases or w[0] - phrases[-1][-1][1] > 0.7 or phrases[-1][-1][2][-1:] in ".?!":
+            phrases.append([])
+        phrases[-1].append(w)
+
+    def text(ws):
+        return " ".join(w[2] for w in ws)
+
+    def cut(ws):
+        if len(text(ws)) <= longest or len(ws) < 2:
+            return [ws]
+        i = min(range(1, len(ws)), key=lambda k: abs(len(text(ws[:k])) - len(text(ws[k:])))
+                - (12 if ws[k - 1][2][-1:] in ",;:" else 0))
+        return cut(ws[:i]) + cut(ws[i:])
+    for a, b in zip(phrases, phrases[1:]):
+        if b[0][0] - a[-1][1] > 2 and a[-1][2][-1:] not in ".?!":  # another scene, so another sentence
+            a[-1][2] = a[-1][2].rstrip(",;:") + "."
+            b[0][2] = b[0][2][:1].upper() + b[0][2][1:]
+    parts = [p for ws in phrases for p in cut(ws)]
+    lines = []
+    for i, ws in enumerate(parts):
+        after = parts[i + 1][0][0] if i + 1 < len(parts) else 1e9
+        end = min(max(ws[-1][1] + 0.4, ws[0][0] + 1), after)
+        lines.append({"start": round(ws[0][0], 2), "end": round(end, 2), "text": text(ws)})
+    return lines
+
+
+# ---------- drawing ----------
+
+def font(size, weight):
+    try:
+        from PIL import ImageFont
+    except ImportError as e:
+        raise missing(e)
+    f = ImageFont.truetype(str(FONT), size)
+    f.set_variation_by_axes([weight])
+    return f
+
+
+def wrap(text, f, width):
+    """Lines that fit the width, or None if a single word is too wide."""
+    out = []
+    for part in text.split("\n"):
+        line = ""
+        for word in part.split():
+            if f.getlength(word) > width:
+                return None
+            longer = (line + " " + word).strip()
+            if f.getlength(longer) > width:
+                out.append(line)
+                line = word
+            else:
+                line = longer
+        if line:
+            out.append(line)
+    return out
+
+
+def picture_size(path):
+    font(20, 800)  # reports a missing package before the import below
+    from PIL import Image
+    with Image.open(path) as picture:
+        return picture.size
+
+
+def balance(words, count, width_of):
+    """Splits words into this many lines so that the widest line is as narrow as possible."""
+    best = {0: (0, [])}  # words used -> (widest line, lines)
+    for _ in range(count):
+        step = {}
+        for used, (widest, lines) in best.items():
+            for end in range(used + 1, len(words) + 1):
+                line = " ".join(words[used:end])
+                option = (max(widest, width_of(line)), lines + [line])
+                if end not in step or option[0] < step[end][0]:
+                    step[end] = option
+        best = step
+    return best[len(words)]
+
+
+def drawable(text):
+    return re.sub("[\u2600-\u27bf\ufe0f\U00010000-\U0010ffff]", "", text).strip()  # the font has no emoji
+
+
+def subtitle_strip(text, w, h, size):
+    """A see-through picture as wide as the video, with the text in its middle."""
+    font(20, 800)  # reports a missing package before the import below
+    from PIL import Image, ImageDraw
+    lines = None
+    while not lines and size > 10:
+        f = font(size, 800)
+        lines = wrap(drawable(text), f, w * 0.8)
+        if lines and len(lines) > 3:
+            lines = None
+        size -= 2
+        if not drawable(text):
+            break
+    strip = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    if lines:
+        ImageDraw.Draw(strip).multiline_text((w / 2, h / 2), "\n".join(lines), font=f, fill="white", anchor="mm",
+                                             align="center", spacing=size * 0.2,
+                                             stroke_width=max(2, round(size * 0.13)), stroke_fill=(0, 0, 0, 235))
+    return strip
+
+
+def draw_cover(still, text, place, size, target):
+    """The still, filling the cover, with large text at the top or the bottom."""
+    font(20, 900)  # reports a missing package before the import below
+    from PIL import Image, ImageDraw, ImageOps
+    w, h = size
+    # Some films have a thin black edge, so zoom in a little.
+    picture = ImageOps.fit(Image.open(still).convert("RGB"), size, Image.Resampling.LANCZOS, bleed=0.02)
+    text = drawable(text)
+    if text:
+        # Instagram's profile grid shows only the middle 3:4 of a tall cover. Keep the text inside it.
+        edge = (h - w * 4 / 3) / 2 + h * 0.035 if h > w else h * 0.08
+        width, tallest = w * 0.86, h * (0.3 if h > w else 0.5)
+        points, lines, typed = 0, [], [x.strip() for x in text.split("\n") if x.strip()]
+        words = text.split()
+        for count in range(1, min(6, len(words) + 1)):
+            f = font(100, 900)
+            split = (max(map(f.getlength, typed)), typed) if len(typed) > 1 else balance(words, count, f.getlength)
+            room = int(min(100 * width / split[0], tallest / len(split[1]) / 1.02, w * 0.17))
+            if room > points * 1.1:  # more lines only if the letters become clearly larger
+                points, lines = room, split[1]
+        f, step = font(points, 900), points * 1.02
+        block = step * len(lines)
+        top = edge if place == "top" else h - edge - block
+        # Darken the picture behind the text, softly, so that the text can be read on anything.
+        fade = Image.new("L", (1, h))
+        for y in range(h):
+            inside = (top + block + h * 0.12 - y) if place == "top" else (y - top + h * 0.12)
+            fade.putpixel((0, y), round(190 * max(0, min(1, inside / (h * 0.24)))))
+        picture.paste((8, 10, 14), (0, 0, w, h), fade.resize(size))
+        draw = ImageDraw.Draw(picture)
+        for i, line in enumerate(lines):
+            draw.text((w * 0.07, top + step * (i + 0.5)), line, font=f, anchor="lm",
+                      fill=YELLOW if i == len(lines) - 1 and len(lines) > 1 else "white")
+    picture.save(target, "JPEG", quality=92)
+
+
+def draw_ending(still, text, target):
+    """The end screen: the last picture of the video, blurred and dark, with text in the middle.
+    The first line is large, the lines below it are smaller and yellow."""
+    font(20, 900)  # reports a missing package before the import below
+    from PIL import Image, ImageDraw, ImageFilter
+    picture = Image.open(still).convert("RGB")
+    w, h = picture.size
+    small = picture.resize((w // 8, h // 8)).filter(ImageFilter.GaussianBlur(w / 160)).resize((w, h), Image.Resampling.BICUBIC)
+    picture = Image.blend(small, Image.new("RGB", (w, h), (8, 10, 14)), 0.66)
+    parts = [x.strip() for x in drawable(text).split("\n") if x.strip()]
+    size = min(w, h) * 0.13
+    while parts:
+        rows = []  # (text, font, height, color)
+        for n, part in enumerate(parts):
+            f = font(round(size * (0.55 if n else 1)), 700 if n else 900)
+            lines = wrap(part, f, w * 0.8)
+            rows += [(x, f, f.size * (1.25 if n else 1.1), YELLOW if n else "white") for x in lines or [""]]
+            if not lines or len(lines) > 3:
+                rows = []
+                break
+        gap = size * 0.4 if len(parts) > 1 else 0
+        if (rows and sum(x[2] for x in rows) + gap < h * 0.6) or size < 14:
+            break
+        size *= 0.94
+    draw, tall = ImageDraw.Draw(picture), sum(x[2] for x in rows) + gap if parts else 0
+    y = (h - tall) / 2
+    for i, (line, f, height, color) in enumerate(rows if parts else []):
+        if i and color != rows[i - 1][3]:
+            y += gap
+        draw.text((w / 2, y + height / 2), line, font=f, anchor="mm", fill=color)
+        y += height
+    picture.save(target)
+
+
+# ---------- ideas from Claude ----------
+
+IDEAS = {
+    "type": "object", "additionalProperties": False, "required": ["ideas"],
+    "properties": {"ideas": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False, "required": ["text", "picture", "place"],
+        "properties": {
+            "text": {"type": "string", "description": "The words on the cover, at most 45 characters"},
+            "picture": {"type": "integer", "description": "Number of the still to put it on"},
+            "place": {"type": "string", "enum": ["top", "bottom"], "description": "Where the text covers no face"},
+        }}}},
+}
+
+
+def ask_claude(key, use):
+    """Runs use(client) and turns its errors into plain words."""
+    try:
+        import anthropic
+    except ImportError as e:
+        raise missing(e)
+    try:
+        return use(anthropic.Anthropic(api_key=key))
+    except anthropic.AuthenticationError:
+        raise Problem("Anthropic did not accept the key. Check it and paste it again.", 401)
+    except anthropic.PermissionDeniedError as e:
+        raise Problem("This Anthropic key is not allowed to do that: %s" % e.message, 403)
+    except anthropic.RateLimitError:
+        raise Problem("Anthropic is limiting this account right now. Try again in a minute.", 429)
+    except anthropic.APIStatusError as e:
+        raise Problem("Anthropic answered with error %s: %s" % (e.status_code, e.message), e.status_code)
+    except anthropic.APIConnectionError:
+        raise Problem("Could not reach Anthropic. Check the internet connection.")
+
+
+def ask_json(key, content, schema):
+    """One question to Claude, answered in the form that schema describes."""
+    def use(client):
+        # extra_body, because the newest options are not named arguments in the older
+        # package that Python 3.9 gets. "fallbacks" lets another Claude model answer
+        # if this one's safety check declines.
+        return client.beta.messages.create(
+            model=CLAUDE, max_tokens=16000, betas=["server-side-fallback-2026-07-01"],
+            messages=[{"role": "user", "content": content}],
+            extra_body={"fallbacks": "default", "output_config": {
+                "effort": "low", "format": {"type": "json_schema", "schema": schema}}})
+    answer = ask_claude(key, use)
+    if answer.stop_reason != "end_turn":
+        raise Problem("Claude did not finish its answer (%s). Try again." % answer.stop_reason)
+    try:
+        return json.loads(next(b.text for b in reversed(answer.content) if b.type == "text"))
+    except (StopIteration, ValueError):
+        raise Problem("Claude's answer could not be read. Try again.")
+
+
+def check_claude_key(key):
+    ask_claude(key, lambda client: client.models.list(limit=1))  # free
+
+
+def suggest(key, script, spoken, stills):
+    """Cover ideas. stills = [(second, JPEG bytes), ...]"""
+    content = []
+    for n, (_, picture) in enumerate(stills, 1):
+        content += [{"type": "text", "text": "Still %d" % n},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                 "data": base64.b64encode(picture).decode()}}]
+    content.append({"type": "text", "text": (
+        "These are stills from a finished short video, in order. Below are its script and the words spoken in it.\n\n"
+        "<script>\n%s\n</script>\n\n<spoken>\n%s\n</spoken>\n\n"
+        "Write 4 different texts for its cover picture on Instagram Reels and YouTube Shorts. People decide in a "
+        "moment whether to tap, so each text has to say what this story is about and make them curious. Use the "
+        "main character's own voice and humor, in English, true to what happens in the video, without giving away "
+        "the ending. 2 to 8 words each, no hashtags, no emoji. For each text choose the still that suits it best: "
+        "a clear, sharp face or a telling moment, with calm space at the top or bottom for the text."
+        % (script, spoken or "(not transcribed)"))})
+
+    ideas = ask_json(key, content, IDEAS)["ideas"]
+    return [{"text": i["text"][:120], "place": i["place"],
+             "at": stills[max(1, min(len(stills), i["picture"])) - 1][0]} for i in ideas[:6]]
+
+
+# ---------- texts for the post ----------
+# Limits on December 28, 2026. Instagram: 2,200 characters and, since December 2025, 5 hashtags.
+# YouTube: title 100, description 5,000, all tags together 500 characters, and no < or >. YouTube shows
+# up to three hashtags of the description beside the title, and says that tags play a minimal role.
+
+POST_LIMITS = {"instagram": 2200, "title": 100, "description": 5000, "tags": 500}
+INSTAGRAM_HASHTAGS = 5
+POST = {
+    "type": "object", "additionalProperties": False, "required": ["instagram", "youtube"],
+    "properties": {
+        "instagram": {
+            "type": "object", "additionalProperties": False, "required": ["caption", "hashtags"],
+            "properties": {"caption": {"type": "string", "description": "Without hashtags"},
+                           "hashtags": {"type": "array", "items": {"type": "string"}, "description": "3 to 5"}}},
+        "youtube": {
+            "type": "object", "additionalProperties": False, "required": ["title", "description", "hashtags", "tags"],
+            "properties": {"title": {"type": "string"},
+                           "description": {"type": "string", "description": "Without hashtags"},
+                           "hashtags": {"type": "array", "items": {"type": "string"}, "description": "2 or 3"},
+                           "tags": {"type": "array", "items": {"type": "string"}, "description": "8 to 12"}}}},
+}
+
+
+def hashtags(words, most):
+    clean = [re.sub(r"\W", "", w) for w in words]
+    return " ".join(["#" + w for w in dict.fromkeys(clean) if w][:most])
+
+
+def tags_length(tags):
+    """As YouTube counts: a separator between tags, and quotation marks around a tag with spaces."""
+    return sum(len(t) + (2 if " " in t else 0) for t in tags) + max(0, len(tags) - 1)
+
+
+def write_post(key, script, spoken, cover):
+    """{"instagram", "title", "description", "tags"}: texts ready to paste."""
+    got = ask_json(key, (
+        "Below are the script of a finished short vertical video, the words spoken in it, and the text on its cover picture.\n\n"
+        "<script>\n%s\n</script>\n\n<spoken>\n%s\n</spoken>\n\n<cover>\n%s\n</cover>\n\n"
+        "Write the texts for posting it, in English, once for Instagram Reels and once for YouTube Shorts. They work "
+        "differently, so don't reuse sentences.\n\n"
+        "Instagram: a caption for people who are scrolling. Only the beginning shows before \"more\", so the first line, under "
+        "125 characters, has to make them stop. Then 1 to 3 short lines in the main character's voice, and at the end one "
+        "easy question that this story makes people want to answer. Put the words somebody would search for into natural "
+        "sentences. 3 to 5 hashtags: specific to the subject, the mood and the people it is for, not generic ones such "
+        "as #viral, #fyp or #reels.\n\n"
+        "YouTube: for people who search and for the feed. The title is under 60 characters with the most important words "
+        "first, true to the video, without capitals for whole words. The description starts with one or two sentences that "
+        "say plainly what happens and who it is for, using the one or two main search words that are also in the title, then one or two more "
+        "sentences about the story. 2 or 3 hashtags. 8 to 12 tags: phrases people would type, including common other "
+        "spellings of the main words.\n\n"
+        "Say only what the script and the spoken words support. Don't give away the ending, invent links, names or later episodes, "
+        "or say that the video is a true story. The script may have scenes that turned out differently, so stay with the main events."
+        % (script, spoken or "(not transcribed)", cover or "(none)")), POST)
+    insta, tube = got["instagram"], got["youtube"]
+    tags = []
+    for t in tube["tags"]:
+        t = re.sub(r"[<>,#\"]", "", t).strip()
+        if len(t) > 1 and t not in tags and tags_length(tags + [t]) <= POST_LIMITS["tags"]:
+            tags.append(t)
+
+    def join(text, words, limit):
+        text = re.sub(r"[<>]", "", re.sub(r"(?<!\w)#\w+", "", text)).strip()
+        return text[:limit - len(words) - 2].rstrip() + ("\n\n" + words if words else "")
+    return {"instagram": join(insta["caption"], hashtags(insta["hashtags"], INSTAGRAM_HASHTAGS), POST_LIMITS["instagram"]),
+            "title": re.sub(r"[<>]", "", tube["title"]).strip()[:POST_LIMITS["title"]],
+            "description": join(tube["description"], hashtags(tube["hashtags"], 3), POST_LIMITS["description"]),
+            "tags": ", ".join(tags)}
+
+
+if __name__ == "__main__":
+    print(json.dumps(transcribe(sys.argv[1], sys.argv[2])))
