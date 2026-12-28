@@ -137,7 +137,7 @@ def new_project(source=None, copy=True, series=None):
     pr = {"id": os.urandom(4).hex(), "rev": 1, "project": clean_project(project), "assets": assets,
           "series": source["series"] if source else series or state["series"][0]["id"]}
     if source:
-        pr.update({k: json.loads(json.dumps(source[k])) for k in ("lead", "lead_names") if k in source})
+        pr.update({k: json.loads(json.dumps(source[k])) for k in ("lead", "lead_names", "lead_text") if k in source})
         if copy:
             pr.update({k: json.loads(json.dumps(source[k])) for k in ("cover", "found", "not_people", "ending") if k in source})
     settle(pr)
@@ -205,6 +205,9 @@ def clean_project(p):
         "title": text(p.get("title"), 120), "look": text(p.get("look"), 1500),
         "character": text(p.get("character"), 1500), "caption": text(p.get("caption"), 120),
         "aspect": p.get("aspect") if p.get("aspect") in ("9:16", "16:9") else "9:16",
+        # What people wear in this video, if not the clothes in their picture: {"lead" or "person:<id>": text}
+        "clothes": {k: text(v, 400) for k, v in list(dict(p.get("clothes") or {}).items())[:50]
+                    if re.fullmatch(r"lead|person:[a-z0-9]+", k) and str(v).strip()},
         "scenes": scenes, "length": max(5, min(300, length)),
         "split": p.get("split") if p.get("split") in ("auto", "manual") else "manual" if any(s["cut"] for s in scenes) else "auto",
     }
@@ -324,6 +327,7 @@ def best_split(scenes):
 #   "owner": the library key of the person that a thing belongs to
 #   "only": the id of the one video that a person appears in
 # A video's "lead" is the library key of its main character, or "" if that person stays out of the library.
+# "lead_text" is what the library said about them then, so a video that changes their looks can be told apart.
 # The video keeps its own copy of the picture, so a new avatar doesn't make finished videos outdated.
 
 # A series also has an "ending", the text of the end screen of its videos ("" for none).
@@ -399,7 +403,7 @@ def keep_lead(pr, name):
     library()["assets"][key].update({k: hero.get(k) for k in ("file", "own", "mode")}, status="ready", error=None)
     for other in state["projects"]:
         if other["series"] == pr["series"] and not other.get("lead") and other["assets"].get("character", {}).get("file") == hero["file"]:
-            other["lead"] = key
+            other["lead"], other["lead_text"] = key, library()["assets"][key]["about"]
 
 
 def use_lead(pr, key):
@@ -413,8 +417,25 @@ def use_lead(pr, key):
     if pr.get("lead") != key:  # the same person again keeps this video's own words, such as other clothes
         pr["lead"] = key
         pr.pop("lead_names", None)
-        if item["about"].strip():
-            set_project(pr, dict(pr["project"], character=item["about"]))
+        clothes = {k: v for k, v in pr["project"]["clothes"].items() if k not in ("lead", key)}
+        set_project(pr, dict(pr["project"], character=item["about"].strip() or pr["project"]["character"], clothes=clothes))
+        pr["lead_text"] = pr["project"]["character"]
+
+
+def remember_lead_texts():
+    """Videos from before "lead_text" get it now. It can change how a prompt is worded, but what is
+    filmed already stays accepted."""
+    for pr in state["projects"]:
+        if pr.get("lead") in library()["assets"] and "lead_text" not in pr:
+            drafts = [(k, a) for k, a in pr["assets"].items() if k.startswith("draft:") and a.get("file")
+                      and k[6:] in [t["id"] for t in takes(pr)] and signature(pr, k) in (a.get("made_from"), a.get("accepted"))]
+            waiting = [(k, a) for k, a in pr["assets"].items() if a.get("next_made_from") and a["next_made_from"] == signature(pr, k)]
+            pr["lead_text"] = library()["assets"][pr["lead"]]["about"]
+            for k, a in drafts:
+                if signature(pr, k) != a.get("made_from"):
+                    a["accepted"] = signature(pr, k)
+            for k, a in waiting:  # being filmed right now
+                a["next_made_from"] = signature(pr, k)
 
 
 def lead_names(pr):
@@ -573,6 +594,32 @@ def take_by_id(pr, tid):
     raise Problem("That part no longer exists.")
 
 
+def dressed(picture, text, clothes, person):
+    """The sentence about somebody who has a picture. The model copies everything in a picture, also a coat or
+    sunglasses, unless it is told plainly not to."""
+    if not clothes:
+        return "%s: the person in %s, with the same face and hair in every shot. %s" % (person, picture, text)
+    return ("%s: the person in %s. Take only the face, the hair and the build from that picture and keep them the same in every shot. "
+            "%s In this film they wear other clothes than in the picture: %s. They wear this in every shot unless a shot says otherwise. "
+            "It replaces any clothes mentioned before. Do not show the clothes, glasses, hat or jewelry from the picture unless they are named here."
+            % (person, picture, without_clothes(text), clothes.strip().rstrip(".")))
+
+
+def without_clothes(text):
+    return " ".join(x for x in re.split(r"(?<=[.!?])\s+", text.strip()) if not re.search(r"\b(wears?|wearing|dressed)\b", x, re.I))
+
+
+def main_character(pr):
+    p = pr["project"]
+    if p["clothes"].get("lead"):
+        return dressed("@image_1", p["character"], p["clothes"]["lead"], "Main character")
+    if pr.get("lead") and p["character"].strip() != pr.get("lead_text", p["character"]).strip():  # described anew for this video
+        return ("Main character: the person in @image_1, with the same face and hair in every shot. " + p["character"].strip().rstrip(".")
+                + ". The clothes and accessories are the ones described here, in every shot unless one says otherwise. "
+                  "Do not show the clothes, glasses, hat or jewelry from the picture unless they are named here.")
+    return "Main character: the person in @image_1, with the same face, hair and clothes in every shot. " + p["character"]
+
+
 def take_prompt(pr, t):
     p, at, shots = pr["project"], 0, []
     items, linked = library()["assets"], cast(pr)
@@ -595,9 +642,10 @@ def take_prompt(pr, t):
                 known.append("%s: the place in %s%s. Keep its layout, furniture and colors in every shot there; only the light "
                              "and the time of day change. %s" % (name, pictures[key], ", which show the same place from different angles" if len(numbers[key]) > 1 else "", about))
         elif key in pictures:
-            known.append("%s: the person in %s, with the same face and hair in every shot. %s" % (name, pictures[key], about))
-        elif about:
-            known.append("%s: %s" % (name, about))
+            known.append(dressed(pictures[key], about, p["clothes"].get(key), name))
+        elif about or p["clothes"].get(key):
+            worn = p["clothes"].get(key)
+            known.append("%s: %s" % (name, "%s They wear %s." % (without_clothes(about), worn.strip().rstrip(".")) if worn else about))
     for key in dict.fromkeys(k for s in t["scenes"] for k in linked[s["id"]]["things"]):
         name, about, owner = items[key]["name"] or "The thing", items[key]["about"], items[key].get("owner")
         whose = "" if owner not in items else " It belongs to %s." % (
@@ -619,7 +667,7 @@ def take_prompt(pr, t):
     spoken = "the lines that follow a speaker's name" if speakers else "the dialogue written in quotes"
     return "\n".join([
         "A %d-second %s film sequence, %s." % (at, p["aspect"], joined),
-        "Main character: the person in @image_1, with the same face, hair and clothes in every shot. " + p["character"],
+        main_character(pr),
     ] + known + shots + ["Look: " + p["look"],
                          "Audio: natural sound, and only %s. No subtitles, no captions, no on-screen text." % spoken])
 
@@ -688,7 +736,8 @@ def view(pr):
         done = finished(pr)
         if done:
             done = {"file": done["file"], "seconds": seconds_of(done["file"]), "heard": pr.get("heard") == done["sound"]}
-        items = [dict({k: a.get(k) for k in ("name", "about", "status", "error", "file", "mode", "own", "only", "owner")}, key=key, more=a.get("more", []))
+        items = [dict({k: a.get(k) for k in ("name", "about", "status", "error", "file", "mode", "own", "only", "owner")}, key=key, more=a.get("more", []),
+                      stale=bool(a.get("made_from")) and not a.get("own") and a["made_from"] != signature(library(), key))
                  for key, a in shelf(pr).items()]
         return {"library": items, "most_angles": MOST_ANGLES, "all_series": [dict(x, ending=x.get("ending", ENDING)) for x in state["series"]],
                 "ending": dict({"use": "series", "text": ""}, **pr.get("ending", {})), "ending_text": ending_text(pr),
@@ -1012,8 +1061,8 @@ def portrait(owner, key, target, about, look, aspect):
 
 def forget_lead(pr):
     """The video has a new main character, so the page asks again whether they stay."""
-    pr.pop("lead", None)
-    pr.pop("lead_names", None)
+    for k in ("lead", "lead_names", "lead_text"):
+        pr.pop(k, None)
 
 
 def make_character(pr, key, target):
@@ -1775,6 +1824,7 @@ if __name__ == "__main__":
                 used += s["seconds"]
         settle(item)
     start_first_series()
+    remember_lead_texts()
     add_waiting_videos()
     try:
         find_old_drafts()

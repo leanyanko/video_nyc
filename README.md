@@ -57,6 +57,8 @@ keeps the main character, the look and the shape of the one you have open. "Some
 - **People.** They are used in every scene that names them. When a scenario brings somebody new, the app asks whether they will appear
   again and whether to make an avatar. Without an Anthropic key it notices people who have lines (Name: "words"). With one,
   Claude also finds people who say nothing and suggests how they look, for about a cent.
+- **Clothes.** The model copies everything in a picture, also a coat or sunglasses. To dress somebody differently in one video,
+  fill in "Clothes in this video" there. Their avatar stays as it is.
 - **Places.** Scenes with the name of a place in their title use its picture. You can also choose the place for each scene.
   Up to five pictures from different angles help the model keep a room the same.
 - **Things**, such as a bag that has to look the same in every video. A scene uses a thing that its text names. If the thing belongs

@@ -121,6 +121,7 @@ dialog::backdrop{background:#0008}
       </div>
       <p class="note" id="splitNote"></p>
       <label>Shape<select data-p="aspect"><option value="9:16">Vertical 9:16</option><option value="16:9">Wide 16:9</option></select></label>
+      <fieldset id="clothes"><legend>Clothes in this video. Leave empty for no change.</legend><div id="worn"></div></fieldset>
     </div>
   </section>
   <section><!-- the buttons stay in sight only while this section is -->
@@ -389,7 +390,7 @@ function paint() {
   $('leadPart').hidden = !series;
   $('makeCost').textContent = S.mode === 'practice' ? 'Free in practice mode' : `Paid, ${money(S.prices.character)}`;
   $('ownPart').hidden = !own;
-  $('heroLabel').textContent = own ? 'Describe the person in your picture' : series ? 'How they look in this video, such as other clothes' : 'Describe the character';
+  $('heroLabel').textContent = own ? 'Describe the person in your picture' : series ? 'How they look in this video' : 'Describe the character';
   $('makeHero').textContent = series ? (newer ? 'Use the new picture (free)' : same ? 'In use' : 'Use this person (free)') : `Generate (${own ? 'free' : money(S.prices.character)})`;
   $('makeHero').disabled = working('character') || (own && !chosen) || (series && (!lead || (same && !newer)));
   $('makeHero').className = heroReady ? '' : 'main';
@@ -466,6 +467,7 @@ function paint() {
       ...(f.file ? [el('a', {className: 'button', href: '/media/' + f.file, download: (p.title || 'film') + '.mp4', textContent: 'Download'})] : []));
   } else $('film').replaceChildren();
   paintQuestions();
+  paintClothes();
   paintLibrary();
   paintFinish(one);
 }
@@ -553,6 +555,7 @@ function paintLibrary() {
         ...(!person && pictured(a) && a.more.length < S.most_angles - 1 ? [el('button', {textContent: 'Add other angles', disabled: busy, onclick: () => { itemFor = a.key; itemAngle = true; $('itemFile').multiple = true; $('itemFile').click(); }})] : []),
         ...(a.only ? [el('button', {textContent: 'Keep for the series', onclick: () => change({action: 'keep', key: a.key})})] : []),
         el('button', {textContent: 'Remove', disabled: busy, onclick: () => change({action: 'remove', key: a.key})}),
+        ...(person && a.stale && !busy ? [el('p', {className: 'note', textContent: 'You changed the text after this picture was made. The model follows the picture, so make it again.'})] : []),
         ...(a.error ? [el('p', {className: 'err', textContent: a.error})] : []));
     }));
   }
@@ -610,6 +613,21 @@ $('seriesTitle').oninput = e => {
 };
 
 // ---------- people the app does not know yet ----------
+// What somebody wears in this video only. Their avatar in the series stays as it is.
+function paintClothes() {
+  const byKey = Object.fromEntries(S.library.map(a => [a.key, a])), others = [...new Set(Object.values(S.cast).flatMap(c => c.people))].filter(k => byKey[k]);
+  const lead = byKey[S.lead], who = [['lead', lead ? named(lead) : 'Main character'], ...others.map(k => [k, named(byKey[k])])];
+  const now = JSON.stringify([S.id, who]);
+  if ($('worn').dataset.now !== now) {
+    $('worn').dataset.now = now;
+    $('worn').replaceChildren(...who.map(([key, name]) => {
+      const field = el('input', {maxLength: 400, placeholder: key === 'lead' ? 'As described for the main character' : 'As in the picture', oninput: () => { S.project.clothes = {...S.project.clothes, [key]: field.value}; later(); }});
+      field.dataset.wears = key;
+      return el('label', {}, name, field);
+    }));
+  }
+  for (const f of $('worn').querySelectorAll('input')) if (f !== document.activeElement) f.value = S.project.clothes?.[f.dataset.wears] || '';
+}
 let askFor = null;
 async function reply(body) {
   $('askErr').textContent = '';
