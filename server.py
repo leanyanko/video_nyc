@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import finish
+import scenario
 from finish import Problem
 
 HERE = Path(__file__).resolve().parent
@@ -42,6 +43,7 @@ SERVICES = {
 PICTURE_MODEL = "fal-ai/flux-2"  # these three are fal.ai's names; Kling's are in submit()
 DRAFT_MODEL = "kling/v4.5-preview/reference-to-video"
 FINAL_MODEL = "kling/v4.5-preview/draft-to-video"
+MOST_PICTURES = 9  # reference pictures the model accepts for one take
 LONGEST_TAKE = 45  # seconds the model can make in one go
 SHAPES = {"9:16": (9, 16), "16:9": (16, 9)}
 
@@ -72,8 +74,8 @@ def load_state():
 
 def add_waiting_videos():
     """Adds each file in the "add-videos" folder as a new video, once. A file holds
-    {"project": {...}, "character_from": id of the video whose picture it uses, "cover": {...}}.
-    With "for" instead of "project" it gives an existing video its first cover text."""
+    {"project": {...}, "character_from": id of the video whose picture it uses, "cover": {...},
+    "people": other people in it}. With "for" instead of "project" it gives an existing video its first cover text."""
     for f in sorted((HERE / "add-videos").glob("*.json")):
         item = json.loads(f.read_text("utf-8"))
         if "for" in item:
@@ -87,6 +89,9 @@ def add_waiting_videos():
         set_project(pr, item["project"])
         if "cover" in item:
             pr["cover"] = clean_cover(item["cover"])
+        for person in item.get("people", []):  # [{"name", "about"}], unless somebody has that name already
+            if person["name"].lower() not in [a["name"].lower() for a in library()["assets"].values()]:
+                add_to_library("person", person["name"], person["about"])
         keep_script(f)
         print("Added the video “%s”." % pr["project"]["title"])
 
@@ -170,6 +175,8 @@ def clean_project(p):
             "prompt": text(s.get("prompt"), 3000),
             "seconds": max(3, min(LONGEST_TAKE, seconds)),
             "cut": bool(s.get("cut")),
+            # A place from the library, "" for none, or "auto" to find it by the scene's title.
+            "place": s["place"] if re.fullmatch(r"auto|place:[a-z0-9]+", str(s.get("place"))) else "",
         })
     try:
         length = int(p["length"])
@@ -177,7 +184,7 @@ def clean_project(p):
         length = sum(s["seconds"] for s in scenes) if len(scenes) > 1 else LONGEST_TAKE
     return {
         "title": text(p.get("title"), 120), "look": text(p.get("look"), 1500),
-        "character": text(p.get("character"), 1500),
+        "character": text(p.get("character"), 1500), "caption": text(p.get("caption"), 120),
         "aspect": p.get("aspect") if p.get("aspect") in ("9:16", "16:9") else "9:16",
         "scenes": scenes, "length": max(5, min(300, length)),
         "split": p.get("split") if p.get("split") in ("auto", "manual") else "manual" if any(s["cut"] for s in scenes) else "auto",
@@ -290,6 +297,59 @@ def best_split(scenes):
     return best[(n, count)][1]
 
 
+# ---------- the library: places and other people, shared by all videos ----------
+# state["library"]["assets"] = {"person:<id>" or "place:<id>": {"name", "about", "file", ...}}.
+# It has the shape of a project, so that work() can make a picture for it.
+
+def library():
+    return state.setdefault("library", {"id": "library", "assets": {}})
+
+
+def add_to_library(kind, name="", about=""):
+    if len(library()["assets"]) >= 200:
+        raise Problem("The library is full.")
+    key = "%s:%s" % (kind, os.urandom(4).hex())
+    library()["assets"][key] = {"name": name[:60], "about": about[:1000], "status": "empty"}
+    return key
+
+
+def cast(pr):
+    """{scene id: {"place": library key or None, "people": [library keys]}}.
+    People are found by their name in the scene."""
+    items, out, before = library()["assets"], {}, None
+    for s in pr["project"]["scenes"]:
+        place = s["place"]
+        if place == "auto":
+            title = s["title"].lower()
+
+            def fits(key):
+                return sum(bool(re.search(r"\b%s\b" % re.escape(w), title))
+                           for w in re.findall(r"\w{4,}", items[key]["name"].lower()))
+            places = [k for k in items if k.startswith("place:") and fits(k)]
+            place = max(places, key=fits) if places else before if scenario.SAME_PLACE.search(title) else None
+        place = place if place in items else None
+        before = place
+        words = s["title"] + "\n" + s["prompt"]
+        out[s["id"]] = {"place": place, "people": [
+            k for k, a in items.items() if k.startswith("person:") and a["name"].strip()
+            and re.search(r"(?<!\w)%s(?!\w)" % re.escape(a["name"].strip()), words, re.I)]}
+    return out
+
+
+def has_picture(item):
+    return bool(item.get("file")) and (item.get("own") or item.get("mode") == mode())
+
+
+def references(pr, t):
+    """[(number, library key)] of the pictures sent along with a take. Number 1 is the main character."""
+    items, linked, keys = library()["assets"], cast(pr), []
+    for s in t["scenes"]:
+        for key in linked[s["id"]]["people"] + [linked[s["id"]]["place"]]:
+            if key and key not in keys and has_picture(items[key]):
+                keys.append(key)
+    return list(enumerate(keys[:MOST_PICTURES - 1], 2))
+
+
 def take_by_id(pr, tid):
     for t in takes(pr):
         if t["id"] == tid:
@@ -299,15 +359,37 @@ def take_by_id(pr, tid):
 
 def take_prompt(pr, t):
     p, at, shots = pr["project"], 0, []
+    items, linked = library()["assets"], cast(pr)
+    pictures = {key: "@image_%d" % n for n, key in references(pr, t)}
     for n, s in enumerate(t["scenes"], 1):
-        shots.append("Shot %d, %d–%d s: %s" % (n, at, at + s["seconds"], s["prompt"] or s["title"]))
+        place = linked[s["id"]]["place"]
+        where = ", in %s (%s)" % (items[place]["name"] or "the place", pictures[place]) if place in pictures else ""
+        shots.append("Shot %d, %d–%d s%s: %s" % (n, at, at + s["seconds"], where, s["prompt"] or s["title"]))
         at += s["seconds"]
     joined = "%d shots joined by hard cuts" % len(shots) if len(shots) > 1 else "one shot, no cuts"
+    known = []
+    for key in dict.fromkeys(k for s in t["scenes"] for k in linked[s["id"]]["people"] + [linked[s["id"]]["place"]] if k):
+        name, about = items[key]["name"] or "The place", items[key]["about"]
+        if key.startswith("place:"):
+            if key in pictures:
+                known.append("%s: the place in %s. Keep its layout, furniture and colors in every shot there; only the light "
+                             "and the time of day change. %s" % (name, pictures[key], about))
+        elif key in pictures:
+            known.append("%s: the person in %s, with the same face and hair in every shot. %s" % (name, pictures[key], about))
+        elif about:
+            known.append("%s: %s" % (name, about))
+    # Scenarios often put a name before each spoken line. Older texts say it in the sentence.
+    speakers = {x.lower() for s in t["scenes"] for x in scenario.SPEAKER.findall(s["prompt"])}
+    if speakers:
+        known.append("The name before a quote is who says it. \"Her\", \"Him\", \"She\" and \"He\" are the main character.")
+        if speakers & {"voiceover", "voice over", "vo", "v.o."}:
+            known.append("Voiceover is the main character's inner voice, heard over the picture. Nobody's lips move while it is heard.")
+    spoken = "the lines that follow a speaker's name" if speakers else "the dialogue written in quotes"
     return "\n".join([
         "A %d-second %s film sequence, %s." % (at, p["aspect"], joined),
         "Main character: the person in @image_1, with the same face, hair and clothes in every shot. " + p["character"],
-    ] + shots + ["Look: " + p["look"],
-                 "Audio: natural sound, and only the dialogue written in quotes. No subtitles, no captions, no on-screen text."])
+    ] + known + shots + ["Look: " + p["look"],
+                         "Audio: natural sound, and only %s. No subtitles, no captions, no on-screen text." % spoken])
 
 
 def best_file(pr, t):
@@ -335,16 +417,21 @@ def finished(pr):
 
 def signature(pr, key):
     """Fingerprint of everything a result was made from, to spot outdated ones."""
-    p, a = pr["project"], pr["assets"]
+    p, a = pr.get("project"), pr["assets"]
     kind, _, tid = key.partition(":")
     if kind == "character":
         parts = [p["aspect"], p["look"], p["character"]]
     elif kind == "draft":
         parts = [take_prompt(pr, take_by_id(pr, tid)), a.get("character", {}).get("file")]
+        parts += [library()["assets"][k]["file"] for _, k in references(pr, take_by_id(pr, tid))]
+    elif kind == "person":
+        parts = [a[key].get("about")]
     elif kind == "final":
         parts = [a.get("draft:" + tid, {}).get("file")]
     elif kind in ("subtitles", "cover"):
         parts = [finished(pr), pr.get("lines") if kind == "subtitles" else pr.get("cover")]
+        if kind == "subtitles" and p["caption"].strip():
+            parts.append(p["caption"])
     else:
         parts = [p["aspect"]] + [[t["seconds"], best_file(pr, t).get("file")] for t in takes(pr)]
     return hashlib.sha256(json.dumps([mode()] + parts).encode()).hexdigest()[:16]
@@ -365,7 +452,9 @@ def view(pr):
         done = finished(pr)
         if done:
             done = {"file": done["file"], "seconds": seconds_of(done["file"]), "heard": pr.get("heard") == done["sound"]}
-        return {"finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
+        shelf = [dict({k: a.get(k) for k in ("name", "about", "status", "error", "file", "mode", "own")}, key=key)
+                 for key, a in library()["assets"].items()]
+        return {"library": shelf, "cast": cast(pr), "finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
                 "claude": bool(read_key("anthropic")),
                 "id": pr["id"], "rev": pr["rev"], "projects": projects, "project": pr["project"], "starts": pr["starts"], "assets": assets, "mode": mode(),
                 "prices": SERVICES[service()]["prices"], "service": service(),
@@ -455,7 +544,8 @@ def submit(name, kind, job):
             "character": lambda: {"prompt": job["prompt"], "output_format": "jpeg",
                                   "image_size": {"width": job["size"][0], "height": job["size"][1]}},
             "draft": lambda: {"prompt": job["prompt"], "duration": job["seconds"], "resolution": "480p",
-                              "aspect_ratio": job["aspect"], "image_urls": ["data:image/jpeg;base64," + job["image"]]},
+                              "aspect_ratio": job["aspect"],
+                              "image_urls": ["data:image/jpeg;base64," + x for x in job["images"]]},
             "final": lambda: {"draft_id": job["draft_id"]},
         }[kind]()
         r = call(name, FAL + "/" + model, body)
@@ -467,7 +557,8 @@ def submit(name, kind, job):
             "result_type": "single", "n": 1, "resolution": "2k", "aspect_ratio": job["aspect"]}}
     elif kind == "draft":
         path, body = "/image-to-video/kling-4.5-preview", {
-            "contents": [prompt, {"type": "refer_image", "id": "image_1", "url": job["image"]}],
+            "contents": [prompt] + [{"type": "refer_image", "id": "image_%d" % n, "url": x}
+                                    for n, x in enumerate(job["images"], 1)],
             "settings": {"resolution": "480p", "aspect_ratio": job["aspect"], "duration": job["seconds"]}}
     else:
         path, body = "/draft-to-video/kling-4.5-preview", {
@@ -479,7 +570,8 @@ def submit(name, kind, job):
         # A refused order costs nothing, so try the other spelling once.
         if kind != "draft" or e.code != 400:
             raise
-        body["contents"][1]["url"] = "data:image/jpeg;base64," + job["image"]
+        for picture in body["contents"][1:]:
+            picture["url"] = "data:image/jpeg;base64," + picture["url"]
         r = order(KLING + path, body)
     return {"service": name, "task": str(r["data"]["id"])}
 
@@ -524,7 +616,8 @@ def run(pr, key, name, job):
     with lock:
         pending = pr["assets"][key].get("pending")
     if not pending:
-        pending = submit(name, key.partition(":")[0], job)
+        kind = key.partition(":")[0]
+        pending = submit(name, "character" if kind == "person" else kind, job)
         with lock:
             pr["assets"][key]["pending"] = pending
             save_state()
@@ -622,14 +715,14 @@ def frame_size(pr, short):
     return tuple(int(round(n * k / 2)) * 2 for n in (w, h))
 
 
-def make_character(pr, key, target):
-    with lock:
-        p, size = dict(pr["project"]), frame_size(pr, 720)
+def portrait(owner, key, target, about, look, aspect):
+    w, h = SHAPES[aspect]
+    size = tuple(int(round(n * 720 / min(w, h) / 2)) * 2 for n in (w, h))
     if mode() == "practice":
         return ffmpeg("-f", "lavfi", "-i", "testsrc2=s=%dx%d,hue=s=0.3" % size, "-frames:v", 1, target)
-    result = run(pr, key, service(), {
+    result = run(owner, key, service(), {
         "prompt": "Portrait of a film character, waist up, facing the camera, plain background, no text. %s\nLook: %s"
-                  % (p["character"], p["look"]), "aspect": p["aspect"], "size": size})
+                  % (about, look), "aspect": aspect, "size": size})
     # Services return different sizes and formats; keep one plain JPG of the shape we need.
     raw = target.with_suffix(".raw")
     download(result["url"], raw)
@@ -639,6 +732,18 @@ def make_character(pr, key, target):
         raw.unlink()
 
 
+def make_character(pr, key, target):
+    with lock:
+        p = dict(pr["project"])
+    portrait(pr, key, target, p["character"], p["look"], p["aspect"])
+
+
+def make_person(shelf, key, target):
+    with lock:
+        item = dict(shelf["assets"][key])
+    portrait(shelf, key, target, item["about"], item.get("look") or "", "9:16")
+
+
 def make_draft(pr, key, target):
     with lock:
         t = take_by_id(pr, key.partition(":")[2])
@@ -646,12 +751,13 @@ def make_draft(pr, key, target):
         hero, size = pr["assets"].get("character", {}), frame_size(pr, 480)
         # After a restart the pending request may be older than the current storyboard.
         seconds = pr["assets"][key].setdefault("next_seconds", seconds)
+        extra = [library()["assets"][k]["file"] for _, k in references(pr, t)]
     if not hero.get("file") or (hero.get("mode") != mode() and not hero.get("own")):
         raise Problem("Make or add the main character first, so that every scene shows the same person.")
     if mode() == "practice":
         practice_video(key, size, seconds, target)
         return {"draft_id": "practice", "seconds": seconds}
-    result = run(pr, key, service(), {"prompt": prompt, "image": as_base64(MEDIA / hero["file"]),
+    result = run(pr, key, service(), {"prompt": prompt, "images": [as_base64(MEDIA / f) for f in [hero["file"]] + extra],
                                       "seconds": seconds, "aspect": aspect})
     download(result["url"], target)
     return {"draft_id": result["draft_id"], "expires": result["expires"], "seconds": seconds,
@@ -743,13 +849,14 @@ def make_subtitles(pr, key, target):
                 tell("Listening to the video…")
                 ffmpeg("-i", source, "-ac", 1, "-ar", 16000, folder / "sound.wav")
                 lines = finish.listen(folder / "sound.wav", model)
-            if not lines:
+            if not lines and not pr["project"]["caption"].strip():
                 raise Problem("I heard no English speech in this video.")
             with lock:
                 pr["lines"], pr["heard"] = clean_lines(lines), video["sound"]
         tell("Putting the subtitles on the video…")
         with lock:
             lines, made_from = pr["lines"], signature(pr, key)
+            caption, length = pr["project"]["caption"].strip(), seconds_of(video["file"])
         still(video["file"], 0, folder / "size.png")
         w, h = finish.picture_size(folder / "size.png")
         strip, letters = round(h * (0.2 if h > w else 0.3)) // 2 * 2, round(min(w, h) * 0.066)
@@ -766,10 +873,14 @@ def make_subtitles(pr, key, target):
             at = x["end"]
         play += ["file none.png", "duration 1", "file none.png"]
         (folder / "play.txt").write_text("\n".join(play), "utf-8")
+        # The end caption stands in the middle for the last three seconds.
+        finish.subtitle_strip(caption, w, h // 2, round(letters * 1.4)).save(folder / "caption.png")
         # Above the bottom of a tall video, where Instagram and YouTube put their own buttons and text.
         middle = 0.7 if h > w else 0.84
-        ffmpeg("-i", source, "-f", "concat", "-i", folder / "play.txt", "-filter_complex",
-               "[1:v]format=rgba[s];[0:v][s]overlay=0:%d:eof_action=pass,format=yuv420p[v]" % (h * middle - strip / 2),
+        ffmpeg("-i", source, "-f", "concat", "-i", folder / "play.txt", "-i", folder / "caption.png", "-filter_complex",
+               "[1:v]format=rgba[s];[0:v][s]overlay=0:%d:eof_action=pass[t];"
+               "[t][2:v]overlay=0:%d:enable='gte(t,%.2f)',format=yuv420p[v]"
+               % (h * middle - strip / 2, h * 0.42 - h // 4, max(0, length - 3)),
                "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "fast", "-crf", 18, "-c:a", "copy",
                "-movflags", "+faststart", target)
     return {"made_from": made_from, "progress": None}
@@ -816,7 +927,7 @@ def make_ideas(pr, key, target):
     return {"ideas": finish.suggest(read_key("anthropic"), script, spoken, stills)}
 
 
-MAKERS = {"character": (make_character, "jpg"), "draft": (make_draft, "mp4"),
+MAKERS = {"character": (make_character, "jpg"), "person": (make_person, "jpg"), "draft": (make_draft, "mp4"),
           "final": (make_final, "mp4"), "film": (make_film, "mp4"),
           "subtitles": (make_subtitles, "mp4"), "ideas": (make_ideas, None)}
 WHOLE = ("character", "film", "subtitles", "ideas")  # made once for a video, not once for each part
@@ -848,16 +959,36 @@ def work(pr, key):
             save_state()
 
 
-def use_own_picture(pr, raw):
-    name = "character-%s-%d.jpg" % (pr["id"], time.time() * 1000)
+def save_picture(raw, name):
+    """Keeps an uploaded picture as a plain JPG."""
     source = MEDIA / (name + ".upload")
     source.write_bytes(raw)
     try:
+        if raw[4:12] in (b"ftypheic", b"ftypheix", b"ftypmif1") and shutil.which("sips"):  # iPhone photos; sips is part of macOS
+            subprocess.run(["sips", "-s", "format", "jpeg", str(source), "--out", str(source)],
+                           stdin=subprocess.DEVNULL, capture_output=True)
         ffmpeg("-i", source, "-frames:v", 1, "-vf", "scale='min(1536,iw)':-2", "-q:v", 2, MEDIA / name)
     except Problem:
         raise Problem("I could not read that picture. Try a JPG or PNG.")
     finally:
         source.unlink()
+    w, h = picture_size(MEDIA / name)
+    if min(w, h) < 300 or not 0.4 <= w / h <= 2.5:
+        (MEDIA / name).unlink()
+        raise Problem("The model needs a picture of at least 300 pixels on each side, and not longer than two and a half "
+                      "times its width. This one is %d x %d." % (w, h))
+
+
+def picture_size(path):
+    r = subprocess.run([ffmpeg_path(), "-hide_banner", "-i", str(path)],
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+    m = re.search(r"Video:.*?\b(\d{2,5})x(\d{2,5})\b", r.stderr)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def use_own_picture(pr, raw):
+    name = "character-%s-%d.jpg" % (pr["id"], time.time() * 1000)
+    save_picture(raw, name)
     with lock:
         if pr["assets"].get("character", {}).get("status") == "working":
             raise Problem("The character is still being made. Wait for it, then add your picture.")
@@ -865,8 +996,68 @@ def use_own_picture(pr, raw):
         save_state()
 
 
+def use_library_picture(key, title, raw):
+    """key = an item of the library, or "place" or "person" for a new one called title."""
+    name = "%s-%s-%d.jpg" % (key.replace(":", "-"), os.urandom(2).hex(), time.time() * 1000)
+    if not re.fullmatch(r"(person|place)(:[a-z0-9]+)?", key):
+        raise Problem("Unknown item.")
+    save_picture(raw, name)
+    with lock:
+        if ":" not in key:
+            key = add_to_library(key, title)
+        item = library()["assets"].get(key)
+        if not item or item["status"] == "working":
+            raise Problem("Its picture is being made right now, or it was removed. Reload the page.")
+        item.update(status="ready", file=name, own=True, mode=mode(), error=None)
+        save_state()
+
+
+def change_library(pr, body):
+    action, key = body.get("action"), str(body.get("key"))
+    if action == "add" and body.get("kind") in ("person", "place"):
+        add_to_library(body["kind"])
+        return save_state()
+    item = library()["assets"].get(key)
+    if not item:
+        raise Problem("This was removed. Reload the page.")
+    if action == "edit":
+        item.update(name=str(body.get("name") or "")[:60], about=str(body.get("about") or "")[:1000])
+    elif item["status"] == "working":
+        raise Problem("Its picture is being made right now. Wait for it.")
+    elif action == "remove":  # the picture stays in the media folder
+        del library()["assets"][key]
+    elif action == "make" and key.startswith("person:"):
+        if not item["about"].strip():
+            raise Problem("Describe %s first." % (item["name"] or "this person"))
+        item.update(status="working", error=None, look=pr["project"]["look"])
+        pool.submit(work, library(), key)
+    else:
+        raise Problem("Unknown step.")
+    save_state()
+
+
+def use_scenario(pr, text, new):
+    """Replaces the scenes of a video, or makes a new video with the same main character."""
+    found = scenario.read(text, pr["project"]["length"], read_key("anthropic"))
+    with lock:
+        if new:
+            pr = new_project(pr)
+            pr.pop("cover", None)
+        for s in found["scenes"]:
+            s["place"] = "auto"
+        names = {a["name"].strip().lower() for k, a in library()["assets"].items() if k.startswith("person:")}
+        for name in found["people"]:
+            if name.lower() not in names:
+                add_to_library("person", name)
+        length = sum(s["seconds"] for s in found["scenes"])
+        set_project(pr, dict(pr["project"], scenes=found["scenes"], length=length, split="auto", aspect=found["aspect"],
+                             caption=found["caption"], title=found["title"] or ("New scenario" if new else pr["project"]["title"])))
+        save_state()
+    return pr
+
+
 def start(pr, kind, ids):
-    if kind not in MAKERS:
+    if kind not in MAKERS or kind == "person":  # people of the library are started by change_library()
         raise Problem("Unknown step.")
     if kind == "character" and not pr["project"]["character"].strip():
         raise Problem("Describe the main character first, or use your own picture.")
@@ -887,52 +1078,13 @@ def start(pr, kind, ids):
 
 def resume():
     with lock:
-        for pr, key, a in [(pr, key, a) for pr in state["projects"] for key, a in pr["assets"].items()]:
+        for pr, key, a in [(pr, key, a) for pr in state["projects"] + [library()] for key, a in pr["assets"].items()]:
             if a.get("status") == "working":
                 if a.get("pending"):
                     pool.submit(work, pr, key)
                 else:
                     a.update(status="failed", error="The app was closed while this was being made. Try again.")
         save_state()
-
-
-# ---------- reading a pasted script ----------
-
-SCENE = re.compile(r"^\W*scene\s+(\d+)\s*(?:[—–:.\-]+\s*(.*))?$", re.I)
-TIMES = re.compile(r"^\W*\(?(\d+(?::\d\d)?)\s*[–—-]\s*(\d+(?::\d\d)?)\s*(?:seconds|secs?|s)?\)?\W*$", re.I)
-
-
-def to_seconds(t):
-    m, _, s = t.rpartition(":")
-    return int(m or 0) * 60 + int(s)
-
-
-def parse_script(text):
-    """Reads 'Scene 1 — Title', then '0–8 seconds', then the description."""
-    scenes, head = [], []
-    for line in text.splitlines():
-        line = line.strip()
-        m = SCENE.match(line)
-        if m:
-            scenes.append({"title": (m.group(2) or "Scene " + m.group(1)).strip(" *"), "seconds": 8, "lines": []})
-            continue
-        if not scenes:
-            head.append(line)
-            continue
-        t = TIMES.match(line)
-        if t and not scenes[-1]["lines"]:
-            scenes[-1]["seconds"] = to_seconds(t.group(2)) - to_seconds(t.group(1))
-        elif line:
-            scenes[-1]["lines"].append(line)
-    if not scenes:
-        raise Problem("I found no scenes. Start each one with a line such as “Scene 1 — The breakup”.")
-    out = []
-    for s in scenes:
-        if not 3 <= s["seconds"] <= LONGEST_TAKE:
-            raise Problem("Scene “%s” is %d seconds. A scene can be 3 to %d seconds."
-                          % (s["title"], s["seconds"], LONGEST_TAKE))
-        out.append({"title": s["title"], "seconds": s["seconds"], "prompt": "\n".join(s["lines"]) or s["title"]})
-    return {"scenes": out, "length": sum(s["seconds"] for s in out), "split": "auto", "aspect": "16:9" if re.search(r"16\s*:\s*9", " ".join(head)) else "9:16"}
 
 
 # ---------- web server ----------
@@ -1017,13 +1169,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(413, {"error": "That is too long."})
         raw = self.rfile.read(length)
         path, _, query = self.path.partition("?")
-        picture = path == "/api/upload"
+        query = urllib.parse.parse_qs(query)
+        picture = path in ("/api/upload", "/api/library-picture", "/api/read-file")  # these send a file, not JSON
         if not self.allowed() or self.headers.get("Content-Type") != ("application/octet-stream" if picture else "application/json"):
             return self.reply(403, {"error": "Not allowed."})
         try:
-            pr = find_project(urllib.parse.parse_qs(query).get("project", [""])[0])
+            pr = find_project(query.get("project", [""])[0])
+            if path == "/api/read-file":
+                return self.reply(200, {"text": scenario.from_file(raw)})
             if picture:
-                use_own_picture(pr, raw)
+                if path == "/api/upload":
+                    use_own_picture(pr, raw)
+                else:
+                    use_library_picture(query.get("key", [""])[0], query.get("name", [""])[0], raw)
                 return self.reply(200, view(pr))
             body = json.loads(raw)
             if path == "/api/project":
@@ -1039,10 +1197,10 @@ class Handler(BaseHTTPRequestHandler):
                     pr = new_project(pr if body.get("copy") else None)
                     save_state()
             elif path == "/api/script":
-                parsed = parse_script(str(body.get("text", "")))
+                pr = use_scenario(pr, str(body.get("text", "")), bool(body.get("new")))
+            elif path == "/api/library":
                 with lock:
-                    set_project(pr, dict(pr["project"], **parsed))
-                    save_state()
+                    change_library(pr, body)
             elif path == "/api/lines":
                 with lock:
                     pr["lines"] = clean_lines(body["lines"])

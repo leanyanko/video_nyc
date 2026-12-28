@@ -35,6 +35,19 @@ differ between parts, so describe them the same way in each part.
 Prices in December 2026 are the same on both: drafts $0.066 per second, 1080p $0.246 per second.
 45 seconds is about $2.97 as a draft and $11.07 more in 1080p.
 
+## A whole scenario at once
+
+"Add a scenario" takes pasted text, a Word file or a text file. Headings such as "Scene 1 — Title" or
+"00–06 sec — Kitchen, morning" become the scenes. Text without headings is split by paragraphs, or by Claude if you saved an Anthropic key.
+A name before a quote says who speaks, "Voiceover:" is heard without moving lips, and "End caption:" is put on
+the video by the app in step 3.
+
+## Places and other people
+
+One library for all videos. Add a picture of a room or a street once, and scenes with its name in their title use it. You can
+also choose the place for each scene. Other people are used in every scene that names them. One take can use nine
+pictures, counting the main character. Pictures need at least 300 pixels on each side.
+
 ## Subtitles and cover picture
 
 They appear under the scenes when a video is finished (filmed in one take, or joined).
