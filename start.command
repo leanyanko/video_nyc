@@ -1,5 +1,5 @@
 #!/bin/bash
-# Double-click to start One Minute. The first start may take a minute.
+# Double-click to start One Minute. The first start may take a few minutes.
 cd "$(dirname "$0")" || exit 1
 URL="http://127.0.0.1:${PORT:-8632}"
 # If the app is already running, leave it alone and just show it.
@@ -14,11 +14,16 @@ fi
 if ! command -v python3 >/dev/null; then
   echo "Python 3 is missing. Install it from python.org, then start again."; read -r; exit 1
 fi
-PY=python3
-if ! command -v ffmpeg >/dev/null; then
-  [ -x .venv/bin/python ] || python3 -m venv .venv
-  .venv/bin/python -c "import imageio_ffmpeg" 2>/dev/null || .venv/bin/pip install -q imageio-ffmpeg || { read -r; exit 1; }
-  PY=.venv/bin/python
+# Packages for subtitles and cover pictures, kept inside this folder. Without them the rest still works.
+if ! cmp -s requirements.txt .venv/installed.txt || ! .venv/bin/python -c "" 2>/dev/null; then
+  echo "Getting the parts needed for subtitles and cover pictures. This takes a few minutes, once..."
+  if python3 -m venv --clear .venv && .venv/bin/python -m pip install -q --disable-pip-version-check -r requirements.txt; then
+    cp requirements.txt .venv/installed.txt
+  else
+    echo "Could not get them all. The app still starts, and tries again next time."
+  fi
 fi
+PY=python3
+.venv/bin/python -c "" 2>/dev/null && PY=.venv/bin/python
 (sleep 1.5; open "$URL" 2>/dev/null) &
 exec "$PY" server.py
