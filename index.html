@@ -51,6 +51,8 @@ button:disabled{opacity:.45;cursor:default}
 .shelf{margin-bottom:24px}.shelf summary{cursor:pointer}.shelf summary h2{display:inline}
 .angles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.angles span{position:relative;width:56px;height:56px}.angles img{width:100%;height:100%;object-fit:cover;border-radius:4px}.card .angles button{position:absolute;top:-6px;right:-6px;margin:0;padding:0;width:22px;height:22px;border-radius:50%;line-height:1}
 .things label{display:inline-block;margin:0 16px 4px 0;color:var(--ink)}
+.wear{padding-bottom:12px}.wear label{margin-bottom:8px}.wear .new{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:start}.wear .new img{width:100%;border-radius:6px;display:block}.wear button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}.wear p{margin:0 0 8px}
+.saved{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.saved span{position:relative;width:64px}.wear .saved button{margin:0;padding:0;border-radius:6px;overflow:hidden;display:block}.wear .saved img{width:62px;height:84px;object-fit:cover;object-position:top;display:block}.wear .saved .x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;line-height:1}
 .tag{font-size:14px;color:var(--go);margin:0 0 8px}
 .ask{border-color:var(--taxi);border-width:2px;margin-bottom:24px}.ask .one{display:grid;grid-template-columns:1fr;gap:10px;padding:14px 0;border-top:1px solid var(--line)}.ask .one.seen{grid-template-columns:84px 1fr}.ask .one h3{margin:0 0 4px;font-size:16px}.ask .one>img{width:84px;border-radius:6px}.ask label{margin:8px 0}.ask button{margin:0 6px 6px 0}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;margin:12px 0}
@@ -121,7 +123,7 @@ dialog::backdrop{background:#0008}
       </div>
       <p class="note" id="splitNote"></p>
       <label>Shape<select data-p="aspect"><option value="9:16">Vertical 9:16</option><option value="16:9">Wide 16:9</option></select></label>
-      <fieldset id="clothes"><legend>Clothes in this video. Leave empty for no change.</legend><div id="worn"></div></fieldset>
+      <fieldset id="clothes"><legend>Clothes in this video. Leave empty for no change.</legend><div id="worn"></div><p class="err" id="wornErr" role="alert"></p></fieldset>
     </div>
   </section>
   <section><!-- the buttons stay in sight only while this section is -->
@@ -132,6 +134,7 @@ dialog::backdrop{background:#0008}
     <button id="drafts"></button><button id="finals"></button><button id="join">Join the parts into one video</button>
     <span class="note" id="locked">Generate the main character first.</span>
     <span class="note" id="unanswered"></span>
+    <span class="note" id="undecided"></span>
     <span class="err" id="message" role="alert"></span>
   </div>
   <section id="film"></section>
@@ -269,7 +272,7 @@ function open(j) {
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe']) S[k] = j[k];
   if (!endTimer && !endSaving) { S.ending = j.ending; S.ending_text = j.ending_text; S.all_series = j.all_series; }
   if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
     && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
@@ -411,6 +414,9 @@ function paint() {
   $('heroErr').textContent = uploadError || hero.error || '';
   $('locked').hidden = !!heroReady;
 
+  // People in a part whose outfit picture is being made or not approved yet.
+  const waiting = t => ['lead', ...new Set(t.scenes.flatMap(s => S.cast[s.id]?.people || []))].filter(k => S.wardrobe[k]?.undecided);
+  $('undecided').textContent = list.some(t => waiting(t).length) ? 'Look at the new outfit under “Clothes in this video” first: use it or remove it.' : '';
   const cost = (kind, ts) => money(ts.reduce((n, t) => n + t.seconds, 0) * S.prices[kind]);
   const busy = t => working('draft:' + t.id) || working('final:' + t.id);
   const has = k => asset(k).file && asset(k).mode === S.mode;
@@ -424,7 +430,7 @@ function paint() {
     if (!link.hidden) { link.href = '/media/' + shown.file; link.download = (p.title || 'video') + (one ? '' : ` part ${n + 1}`) + '.mp4'; }
     $('d-' + t.id).hidden = $('q-' + t.id).hidden = one; // the buttons above do the same
     $('d-' + t.id).textContent = `${has(d) ? 'Film this part again' : 'Film this part'} (${cost('draft', [t])})`;
-    $('d-' + t.id).disabled = busy(t) || !heroReady;
+    $('d-' + t.id).disabled = busy(t) || !heroReady || waiting(t).length > 0;
     $('q-' + t.id).textContent = `Make 1080p (${cost('final', [t])})`;
     $('q-' + t.id).disabled = busy(t) || !has(d) || usable(q) || tooLate(asset(d));
     $('n-' + t.id).textContent = busy(t) ? '' : has(d) && !usable(d) ? 'This was filmed before your last change.' : usable(q) ? 'Showing 1080p.' : has(d) ? 'Showing the 480p draft.' : '';
@@ -457,7 +463,7 @@ function paint() {
   $('drafts').textContent = one ? `${again ? 'Film a new draft' : 'Film a draft'} (${cost('draft', list)})`
     : !needD.length ? 'All parts filmed as drafts'
     : `Film ${needD.length === list.length ? everyPart : `${needD.length} of ${list.length}`} parts as drafts (${cost('draft', needD)})`;
-  $('drafts').disabled = !(needD.length || again) || !heroReady;
+  $('drafts').disabled = !(needD.length || again) || !heroReady || (again ? list : needD).some(t => waiting(t).length);
   $('drafts').onclick = () => make('draft', (again ? list : needD).map(t => t.id));
   $('finals').textContent = !needQ.length ? 'Make 1080p' : one ? `Make it 1080p (${cost('final', needQ)})`
     : `Make ${needQ.length === list.length ? everyPart : `${needQ.length} of ${list.length}`} parts 1080p (${cost('final', needQ)})`;
@@ -635,10 +641,47 @@ function paintClothes() {
     $('worn').replaceChildren(...who.map(([key, name]) => {
       const field = el('input', {maxLength: 400, placeholder: key === 'lead' ? 'As described for the main character' : 'As in the picture', oninput: () => { S.project.clothes = {...S.project.clothes, [key]: field.value}; later(); }});
       field.dataset.wears = key;
-      return el('label', {}, name, field);
+      const box = el('div');
+      box.dataset.outfits = key;
+      return el('div', {className: 'wear'}, el('label', {}, name, field), box);
     }));
   }
+  for (const box of $('worn').querySelectorAll('[data-outfits]')) paintOutfits(box, box.dataset.outfits);
   for (const f of $('worn').querySelectorAll('input')) if (f !== document.activeElement) f.value = S.project.clothes?.[f.dataset.wears] || '';
+}
+async function outfit(body) {
+  $('wornErr').textContent = '';
+  if (timer) save();
+  await saving;
+  try { const j = await post('/api/outfit', body); j.rev === S.rev ? take(j) : open(j); } catch (e) { $('wornErr').textContent = e.message; }
+}
+const plain = x => (x || '').toLowerCase().split(/\s+/).filter(Boolean).join(' ').replace(/\.+$/, '');
+// A picture of the same person in the clothes of this video. It is filmed with only after the user approved it.
+function paintOutfits(box, who) {
+  const w = S.wardrobe[who] || {avatar: false, outfits: []}, text = S.project.clothes?.[who] || '';
+  const now = JSON.stringify([w, plain(text), S.mode, S.prices.outfit]);
+  if (box.dataset.now === now) return;
+  box.dataset.now = now;
+  const here = w.outfits.filter(a => text && plain(a.about) === plain(text)), used = here.find(a => a.key === w.used);
+  const fresh = here.find(a => !a.ok), known = here.filter(a => a.ok && a.ready).at(-1), show = fresh || used || known;
+  const button = (textContent, body, className = '') => el('button', {type: 'button', textContent, className, onclick: e => { e.target.disabled = true; outfit({who, ...body}); }});
+  const again = () => button(`${show ? 'Make again' : 'Make a picture in these clothes'} (${money(S.prices.outfit)})`, {action: 'make'}, show ? '' : 'main');
+  const parts = [];
+  if (!text) { /* nothing to make */ }
+  else if (!w.avatar) parts.push(el('p', {className: 'note', textContent: 'With a picture of this person, the app can also make one in these clothes.'}));
+  else if (!show) parts.push(el('p', {className: 'note', textContent: 'Best before filming: the same person in these clothes, made from their avatar. Without it the model only gets your words.'}), again());
+  else if (show.status === 'working') parts.push(el('p', {className: 'note', textContent: 'Making the picture…'}));
+  else if (!show.ready) parts.push(el('p', {className: 'err', textContent: show.error || 'This picture was not made.'}), again());
+  else parts.push(el('div', {className: 'new'}, el('a', {href: '/media/' + show.file, target: '_blank', title: 'Open the whole picture'}, el('img', {src: '/media/' + show.file, alt: 'The person in these clothes'})), el('div', {},
+    el('p', {className: show === used ? 'tag' : '', textContent: show === used ? 'This video is filmed with this picture.' : show.ok ? 'You approved this picture before.' : 'Is it the same person, in the right clothes?'}),
+    ...(show.error ? [el('p', {className: 'err', textContent: show.error})] : []),
+    ...(show === used ? [] : [button('Use this picture', {action: 'use', key: show.key}, 'main')]), again(),
+    ...(show.ok ? [] : [button('Remove', {action: 'remove', key: show.key})]))));
+  const others = w.outfits.filter(a => a.ok && a.ready && a !== show);
+  if (others.length) parts.push(el('p', {className: 'note', textContent: 'Saved outfits, free to use again'}), el('div', {className: 'saved'}, ...others.map(a => el('span', {},
+    el('button', {type: 'button', title: a.about, ariaLabel: 'Wear: ' + a.about, onclick: () => outfit({who, action: 'use', key: a.key})}, el('img', {src: '/media/' + a.file, alt: ''})),
+    ...(a.key === w.used ? [] : [el('button', {type: 'button', className: 'x', textContent: '×', title: 'Remove from the saved outfits', ariaLabel: 'Remove from the saved outfits', onclick: () => outfit({who, action: 'remove', key: a.key})})])))));
+  box.replaceChildren(...parts);
 }
 let askFor = null;
 async function reply(body) {
