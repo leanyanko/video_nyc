@@ -27,6 +27,7 @@ The number of videos your account may film at once is set by the video service.
 1. **Main character.** One picture, made for you or your own. The whole video uses it, so the person stays the same.
 2. **Draft.** Kling 4.5 Preview films up to 45 seconds in one continuous take, in 480p.
 3. **1080p.** When you like a draft, the same take is made in 1080p. The service that made the draft has to do this.
+   The app shows the price and asks before it orders this.
 
 You select the length. Up to 45 seconds is one take, unless you choose the parts yourself. A longer video is
 split for you into as few parts as possible, of similar length, cut where neighbouring scenes have least in

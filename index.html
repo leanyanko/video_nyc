@@ -197,6 +197,8 @@ dialog::backdrop{background:#0008}
     </div>
   </section>
 </main>
+<dialog id="payBox"><form method="dialog"><h2>Make it 1080p?</h2><p id="payText"></p>
+  <div class="blockEnd"><button value="no" autofocus>Cancel</button><button value="yes" class="main" id="payYes"></button></div></form></dialog>
 <dialog id="scriptBox"><form method="dialog">
   <h2>Add a scenario</h2>
   <p class="note">Paste the whole text or open a file. If it has headings such as “Scene 1 — Title” or “00–06 sec — Kitchen”, those become the scenes. <span id="scriptHow"></span></p>
@@ -287,8 +289,18 @@ function save() {
 }
 function later() { clearTimeout(timer); timer = setTimeout(save, 500); paint(); }
 function show(e) { $('message').textContent = e.message || e; }
+// 1080p is the most expensive step, so it takes a second press.
+function agreed(ids) {
+  const seconds = takes().filter(t => ids.includes(t.id)).reduce((n, t) => n + t.seconds, 0);
+  $('payText').textContent = `${seconds} seconds of “${S.project.title || 'Untitled'}” in 1080p cost ${money(seconds * S.prices.final)}. Once ordered, it usually can't be stopped.`;
+  $('payYes').textContent = `Pay ${money(seconds * S.prices.final)}`;
+  $('payBox').returnValue = '';
+  $('payBox').showModal();
+  return new Promise(done => { $('payBox').onclose = () => done($('payBox').returnValue === 'yes'); });
+}
 async function make(kind, ids) {
   $('message').textContent = '';
+  if (kind === 'final' && S.mode === 'real' && !await agreed(ids)) return;
   if (timer) save();
   if (linesTimer) saveLines();
   if (postTimer) savePost();
