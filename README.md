@@ -43,6 +43,14 @@ Filming or joining again never replaces what you had. Every draft and joined fil
 it the current one, together with its 1080p version. If a draft was filmed with other parts, the parts change back with it.
 The list also shows until when a draft can be remade in 1080p: with fal.ai that is one hour after filming.
 
+## The first moment
+
+The video model films on from one picture that holds all reference pictures side by side, so a take often opens with them.
+The app finds where the action begins and starts the take there. New drafts are cut by themselves once the speech model for subtitles is
+there; for earlier ones press "Cut the opening pictures". You can set the start yourself or show the whole take again. It is free, the
+whole take is kept, and speech is never cut off: if somebody speaks early, the first picture waits for the words. Subtitles and the cover move along. After cutting a part
+of a longer film, join the parts again.
+
 ## A whole scenario at once
 
 "Add a scenario" takes pasted text, a Word file or a text file. Headings such as "Scene 1 — Title" or

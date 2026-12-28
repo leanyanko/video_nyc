@@ -53,6 +53,7 @@ button:disabled{opacity:.45;cursor:default}
 .things label{display:inline-block;margin:0 16px 4px 0;color:var(--ink)}
 .wear{padding-bottom:12px}.wear label{margin-bottom:8px}.wear .new{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:start}.wear .new img{width:100%;border-radius:6px;display:block}.wear button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}.wear p{margin:0 0 8px}
 .saved{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.saved span{position:relative;width:64px}.wear .saved button{margin:0;padding:0;border-radius:6px;overflow:hidden;display:block}.wear .saved img{width:62px;height:84px;object-fit:cover;object-position:top;display:block}.wear .saved .x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;line-height:1}
+.start{margin:8px 0}.start label{margin:0 0 6px}.start input{display:inline-block;width:80px;margin:0 0 0 8px;padding:5px 8px}.start p{margin:4px 0 0}
 .tag{font-size:14px;color:var(--go);margin:0 0 8px}
 .ask{border-color:var(--taxi);border-width:2px;margin-bottom:24px}.ask .one{display:grid;grid-template-columns:1fr;gap:10px;padding:14px 0;border-top:1px solid var(--line)}.ask .one.seen{grid-template-columns:84px 1fr}.ask .one h3{margin:0 0 4px;font-size:16px}.ask .one>img{width:84px;border-radius:6px}.ask label{margin:8px 0}.ask button{margin:0 6px 6px 0}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;margin:12px 0}
@@ -343,6 +344,24 @@ function fill(box, keys, empty) {
 }
 
 const shapeOf = () => JSON.stringify([S.project.split, takes().map(t => t.scenes.map(s => s.id))]);
+// Where a filmed part starts. The model often opens with the reference pictures.
+function cutField(id) {
+  const at = el('input', {type: 'number', min: 0, max: 8, step: .1, id: 'ca-' + id, onchange: () => cutStart(id, +at.value)});
+  return el('div', {id: 'c-' + id, className: 'start', hidden: true}, el('label', {}, 'Starts at, in seconds', at),
+    el('button', {id: 'cb-' + id, onclick: () => cutStart(id, asset('draft:' + id).cut?.start ? 0 : null)}), el('p', {className: 'note', id: 'cn-' + id}));
+}
+let cutBusy = null, cutError = {};
+async function cutStart(id, at) {
+  if (cutBusy) return;
+  cutBusy = id; cutError = {}; paint();
+  const mine = S.id;
+  if (timer) save();
+  if (linesTimer) saveLines();
+  await saving;
+  try { const j = await post('/api/cut', {id, at}, mine); cutBusy = null; if (j.id === S.id) j.rev === S.rev ? take(j) : open(j); }
+  catch (e) { cutError[id] = e.message; }
+  cutBusy = null; paint();
+}
 function buildScenes() {
   const at = document.activeElement, spot = at?.dataset?.field, from = at?.selectionStart, to = at?.selectionEnd;
   const all = S.project.scenes;
@@ -352,7 +371,7 @@ function buildScenes() {
       el('a', {id: 'g-' + t.id, className: 'button', textContent: 'Download', hidden: true}),
       el('button', {id: 'd-' + t.id, onclick: () => make('draft', [t.id])}),
       el('button', {id: 'q-' + t.id, onclick: () => make('final', [t.id])}),
-      el('div', {className: 'note', id: 'n-' + t.id}), el('div', {className: 'note', id: 'r-' + t.id}), el('div', {className: 'versions', id: 'v-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id})),
+      el('div', {className: 'note', id: 'n-' + t.id}), cutField(t.id), el('div', {className: 'note', id: 'r-' + t.id}), el('div', {className: 'versions', id: 'v-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id})),
     el('div', {}, ...t.scenes.map(s => {
       const i = all.indexOf(s);
       const bind = (e, prop, read) => { e.dataset.field = prop + s.id; e.oninput = () => { s[prop] = read(e); later(); }; return e; };
@@ -434,6 +453,14 @@ function paint() {
     $('q-' + t.id).textContent = `Make 1080p (${cost('final', [t])})`;
     $('q-' + t.id).disabled = busy(t) || !has(d) || usable(q) || tooLate(asset(d));
     $('n-' + t.id).textContent = busy(t) ? '' : has(d) && !usable(d) ? 'This was filmed before your last change.' : usable(q) ? 'Showing 1080p.' : has(d) ? 'Showing the 480p draft.' : '';
+    const cut = asset(d).cut || {start: 0, sound: 0}, cutting = cutBusy === t.id;
+    $('c-' + t.id).hidden = busy(t) || !has(d);
+    if ($('ca-' + t.id) !== document.activeElement) $('ca-' + t.id).value = +cut.start.toFixed(2);
+    $('ca-' + t.id).disabled = $('cb-' + t.id).disabled = !!cutBusy;
+    $('cb-' + t.id).textContent = cut.start ? 'Show the whole take' : 'Cut the opening pictures (free)';
+    $('cn-' + t.id).textContent = cutting ? 'Cutting… the first time can take a few minutes, because the app may have to get its speech model.' : cutError[t.id]
+      || (cut.start ? `The first ${+cut.start.toFixed(1)} s are left out. The whole take is kept.` + (cut.start - cut.sound > .05 ? ' Somebody speaks early, so the first picture waits a moment for the words.' : '') : '');
+    $('cn-' + t.id).className = cutError[t.id] && !cutting ? 'err' : 'note';
     const n9 = S.pictures[t.id], left = n9 ? [...n9.missing, ...(n9.angles ? [n9.angles === 1 ? 'one other angle' : `${n9.angles} other angles`] : [])] : [];
     $('r-' + t.id).textContent = !n9 || n9.used < 2 ? '' : `Sends ${n9.used} of ${n9.most} possible pictures to the model.` + (left.length ? ` No room for: ${left.join(', ')}.` : '');
     $('r-' + t.id).className = n9?.missing.length ? 'err' : 'note';

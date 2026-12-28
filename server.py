@@ -62,6 +62,7 @@ SHAPES = {"9:16": (9, 16), "16:9": (16, 9)}
 lock = threading.RLock()
 pool = ThreadPoolExecutor(max_workers=32)  # these mostly wait for the video service
 drawing = threading.Lock()  # one cover at a time
+cutting = threading.Lock()  # one start at a time
 encoding = threading.Semaphore(2)  # but only two ffmpeg jobs at a time
 
 
@@ -757,9 +758,24 @@ def best_file(pr, t):
     """The 1080p version if it belongs to the current draft, else the draft."""
     a = pr["assets"]
     final, draft = a.get("final:" + t["id"], {}), a.get("draft:" + t["id"], {})
-    if final.get("file") and final.get("made_from") == signature(pr, "final:" + t["id"]):
-        return final
-    return draft
+    best = final if final.get("file") and final.get("made_from") == signature(pr, "final:" + t["id"]) else draft
+    return dict(best, file=shown(pr, best.get("file")), skipped=cut_of(pr, best.get("file"))["sound"])
+
+
+def cut_of(pr, name):
+    """What is left out at the start of a filmed file. The file itself is never changed: pr["cuts"] holds
+    {its name: {"start": where the picture starts, "sound": where the sound starts, "file": the copy without the opening}}."""
+    return pr.get("cuts", {}).get(name) or {"start": 0, "sound": 0, "file": None}
+
+
+def shown(pr, name):
+    return cut_of(pr, name)["file"] or name
+
+
+def heard_from(pr, name):
+    """Names what is heard in a take. It changes when the start is cut, and retime() can then move the subtitles."""
+    skipped = cut_of(pr, name)["sound"]
+    return "%s@%.3f" % (name, skipped) if skipped else name
 
 
 def finished(pr):
@@ -769,7 +785,7 @@ def finished(pr):
     parts = takes(pr)
     if len(parts) == 1:
         a = best_file(pr, parts[0])
-        sound = [pr["assets"].get("draft:" + parts[0]["id"], {}).get("file")]
+        sound = [heard_from(pr, pr["assets"].get("draft:" + parts[0]["id"], {}).get("file"))]
     else:
         a = pr["assets"].get("film", {})
         sound = a.get("drafts") or [a.get("file")]
@@ -811,6 +827,8 @@ def view(pr):
             if tid and tid not in ids:
                 continue
             assets[key] = {k: a.get(k) for k in ("status", "error", "file", "mode", "own", "quality", "progress", "ideas")}
+            if tid:
+                assets[key]["file"], assets[key]["cut"] = shown(pr, a.get("file")), {k: cut_of(pr, a.get("file"))[k] for k in ("start", "sound")}
             assets[key]["outdated"] = bool(a.get("file")) and not a.get("own") and signature(pr, key) not in (a.get("made_from"), a.get("accepted"))
             assets[key]["versions"] = versions(pr, key)
             assets[key]["expires"], assets[key]["again"] = a.get("expires"), bool(a.get("draft_id"))
@@ -1192,6 +1210,119 @@ def make_outfit(owner, key, target):
     keep_picture(result["url"], target)
 
 
+# fal.ai says that it puts the reference pictures together into the first picture of the video. The model then films on from
+# there, so it is told to leave them with a cut, which cut_opening() finds. This is not part of take_prompt(), because
+# it is no reason to call earlier drafts outdated.
+OPENING = ("\nOpening: the very first picture holds the reference pictures side by side. They are material for you, not part of the film. "
+           "Leave them after a quarter of a second with a hard cut straight into Shot 1, where the action is already under way. Do not zoom, "
+           "slide or morph out of them, and never show them, their backgrounds, their borders or a black background again. "
+           "Nobody speaks before Shot 1 begins.")
+LATEST_START = 8  # seconds that can be cut from the start of a take
+
+
+def first_word(path):
+    """When somebody starts to speak in the first seconds, or None."""
+    if mode() == "practice" or not has_audio(path):
+        return None
+    model = finish.get_speech_model(DATA / "models", lambda text: None)
+    with tempfile.TemporaryDirectory() as folder:
+        ffmpeg("-i", path, "-t", LATEST_START + 2, "-ac", 1, "-ar", 16000, Path(folder) / "sound.wav")
+        lines = finish.listen(Path(folder) / "sound.wav", model)
+    return lines[0]["start"] if lines else None
+
+
+def without_opening(name, start, sound):
+    """A copy of a take that starts later. If the sound has to start before the picture, the first picture waits for it."""
+    copy = "cut-%s-%d.mp4" % (name.rsplit(".", 1)[0], time.time() * 1000)
+    # Half a picture earlier, so that rounding can't lose the first one.
+    chain = "[0:v]trim=start=%.3f,setpts=PTS-STARTPTS,tpad=start_mode=clone:start_duration=%.3f[v]" % (max(0, start - 0.02), start - sound)
+    audio = has_audio(MEDIA / name)
+    if audio:
+        chain += ";[0:a]atrim=start=%.3f,asetpts=PTS-STARTPTS,afade=t=in:d=0.03[a]" % sound
+    ffmpeg("-i", MEDIA / name, "-filter_complex", chain, "-map", "[v]", *(["-map", "[a]", "-c:a", "aac", "-b:a", "192k"] if audio else []),
+           "-c:v", "libx264", "-preset", "fast", "-crf", 17, "-pix_fmt", "yuv420p", "-movflags", "+faststart", MEDIA / copy)
+    return {"start": round(start, 3), "sound": round(sound, 3), "file": copy}
+
+
+def find_cut(name, pictures, start=None):
+    """The cut for a take: from the given second, or from where the reference pictures are gone. It never cuts off speech."""
+    if start is None:
+        try:
+            start = finish.find_action(ffmpeg_path(), MEDIA / name, [MEDIA / p for p in pictures if (MEDIA / p).is_file()])
+        except ImportError as e:
+            raise finish.missing(e)
+        if start is None:
+            raise Problem("The pictures stay for more than four seconds. Set the start yourself, or film this again.")
+    if not start:
+        return None
+    word = first_word(MEDIA / name)
+    return without_opening(name, start, start if word is None else max(0, min(start, word - 0.25)))
+
+
+def cut_opening(pr, tid, start):
+    """Cuts the start of a filmed part, and of its 1080p version. start = seconds, 0 for the whole take, None to find it."""
+    with lock:
+        t = take_by_id(pr, tid)
+        draft, final = pr["assets"].get("draft:" + t["id"], {}), pr["assets"].get("final:" + t["id"], {})
+        if "working" in (draft.get("status"), final.get("status")):
+            raise Problem("Wait until this part is finished.")
+        if not draft.get("file") or draft.get("mode") != mode():
+            raise Problem("Film a draft of this part first.")
+        names = [draft["file"]] + ([final["file"]] if final.get("file") and final.get("made_from") == signature(pr, "final:" + t["id"]) else [])
+        pictures = [pr["assets"].get("character", {}).get("file")] + [
+            f for a in library()["assets"].values() if a["series"] == pr["series"] for f in [a.get("file")] + a.get("more", [])]
+        before = finished(pr)
+    if start is not None:
+        start = number(start, 0, min(LATEST_START, seconds_of(names[0]) - 1))
+    cut = find_cut(names[0], [p for p in pictures if p], start)
+    if not cut and start is None:
+        raise Problem("This part starts with the action already.")
+    cuts = {name: cut and (cut if name == names[0] else without_opening(name, cut["start"], cut["sound"])) for name in names}
+    with lock:
+        for name, new in cuts.items():
+            old = pr.setdefault("cuts", {}).pop(name, None)
+            if new:
+                pr["cuts"][name] = new
+            if old:
+                (MEDIA / old["file"]).unlink(missing_ok=True)
+        if len(takes(pr)) == 1:  # a longer film moves when its parts are joined again
+            follow(pr, before, finished(pr))
+        save_state()
+
+
+def retime(at, before, after, lengths):
+    """Where a moment of a film is after the starts of its parts were cut in another way."""
+    def skipped(x):
+        return float((x.split("@") + ["0"])[1])
+    old = new = 0
+    for n, (a, b, length) in enumerate(zip(before, after, lengths), 1):
+        if n == len(before) or at < old + length - skipped(a):
+            return round(max(new, at - old + skipped(a) - skipped(b) + new), 2)
+        old, new = old + length - skipped(a), new + length - skipped(b)
+    return at
+
+
+def same_takes(before, after):
+    return before != after and all(before) and all(after) and [x.split("@")[0] for x in before] == [x.split("@")[0] for x in after]
+
+
+def moved_lines(pr, lines, before, after):
+    lengths = [t["seconds"] for t in takes(pr)] + [0] * len(before)
+    return clean_lines(dict(x, start=retime(x["start"], before, after, lengths), end=retime(x["end"], before, after, lengths)) for x in lines)
+
+
+def follow(pr, before, after):
+    """Keeps the subtitles and the moment of the cover in place when the finished video got other starts."""
+    if not before or not after or not same_takes(before["sound"], after["sound"]):
+        return
+    if "cover" in pr:
+        pr["cover"]["at"] = retime(pr["cover"]["at"], before["sound"], after["sound"], [t["seconds"] for t in takes(pr)])
+    if pr.get("heard") == before["sound"]:
+        remember_lines(pr)
+        pr["lines"], pr["heard"] = moved_lines(pr, pr["lines"], before["sound"], after["sound"]), after["sound"]
+    pr["rev"] += 1  # so that the page shows the new times
+
+
 def make_draft(pr, key, target):
     with lock:
         t = take_by_id(pr, key.partition(":")[2])
@@ -1207,9 +1338,16 @@ def make_draft(pr, key, target):
     if mode() == "practice":
         practice_video(key, size, seconds, target)
         return {"draft_id": "practice", "seconds": seconds, "scenes": shown}
-    result = run(pr, key, service(), {"prompt": prompt, "images": [as_base64(MEDIA / f) for f in [first] + extra],
+    result = run(pr, key, service(), {"prompt": prompt + OPENING, "images": [as_base64(MEDIA / f) for f in [first] + extra],
                                       "seconds": seconds, "aspect": aspect})
     download(result["url"], target)
+    try:
+        cut = find_cut(target.name, [first] + extra) if (DATA / "models" / finish.SPEECH_MODEL).is_dir() else None
+        if cut:
+            with lock:
+                pr.setdefault("cuts", {})[target.name] = cut
+    except Exception as e:  # the whole take is there, and the page has a button for this
+        print("The opening pictures of %s were not cut: %s" % (target.name, e))
     return {"draft_id": result["draft_id"], "expires": result["expires"], "seconds": seconds, "scenes": shown,
             "service": result["service"]}
 
@@ -1233,13 +1371,21 @@ def make_final(pr, key, target):
                       % SERVICES[draft["service"]]["name"])
     result = run(pr, key, draft["service"], {"draft_id": draft["draft_id"]})
     download(result["url"], target)
+    cut = cut_of(pr, draft["file"])
+    if cut["file"]:
+        try:
+            cut = without_opening(target.name, cut["start"], cut["sound"])
+            with lock:
+                pr["cuts"][target.name] = cut
+        except Exception as e:  # it is paid for, so keep it as it is
+            print("The start of %s was not cut: %s" % (target.name, e))
     return {"seconds": draft["seconds"]}
 
 
 def make_film(pr, key, target):
     with lock:
         parts = [(n, t["seconds"], dict(best_file(pr, t))) for n, t in enumerate(takes(pr), 1)]
-        drafts = [pr["assets"].get("draft:" + t["id"], {}).get("file") for t in takes(pr)]
+        drafts = [heard_from(pr, pr["assets"].get("draft:" + t["id"], {}).get("file")) for t in takes(pr)]
         sharp = all("final" in (f.get("file") or "") for _, _, f in parts)
         w, h = frame_size(pr, 1080 if sharp else 720)
     if not parts:
@@ -1250,19 +1396,20 @@ def make_film(pr, key, target):
             raise Problem("Part %d is not filmed yet." % n)
         if f["seconds"] != d:
             raise Problem("Part %d is now %d seconds but was filmed as %d. Film it again." % (n, d, f["seconds"]))
+        d = round(d - f["skipped"], 3)
         path = MEDIA / f["file"]
         inputs += ["-i", path]
         # A take can come back a few frames short, so hold the last frame, then cut exactly.
         chain.append("[%d:v]fps=24,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,"
-                     "format=yuv420p,tpad=stop_mode=clone:stop_duration=2,trim=duration=%d,setpts=PTS-STARTPTS[v%d]"
+                     "format=yuv420p,tpad=stop_mode=clone:stop_duration=2,trim=duration=%.3f,setpts=PTS-STARTPTS[v%d]"
                      % (i, w, h, w, h, d, i))
         source = "[%d:a]" % i if has_audio(path) else "anullsrc=r=48000:cl=stereo,"
-        chain.append("%saresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=%d,"
+        chain.append("%saresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=%.3f,"
                      "asetpts=PTS-STARTPTS,afade=t=in:d=0.04,afade=t=out:st=%.2f:d=0.04[a%d]"
                      % (source, d, d - 0.04, i))
         joined += "[v%d][a%d]" % (i, i)
     chain.append("%sconcat=n=%d:v=1:a=1[v][mix];[mix]loudnorm=I=-16:TP=-1.5,aresample=48000[a]" % (joined, len(parts)))
-    ffmpeg(*inputs, "-filter_complex", ";".join(chain), "-map", "[v]", "-map", "[a]", "-t", sum(d for _, d, _ in parts),
+    ffmpeg(*inputs, "-filter_complex", ";".join(chain), "-map", "[v]", "-map", "[a]", "-t", "%.3f" % sum(d - f["skipped"] for _, d, f in parts),
            "-c:v", "libx264", "-preset", "fast", "-crf", 19, "-c:a", "aac", "-b:a", "192k",
            "-movflags", "+faststart", target)
     return {"quality": "1080p" if sharp else "Draft quality", "drafts": drafts}
@@ -1288,9 +1435,14 @@ def remember_lines(pr):
 
 def recall_lines(pr, sound):
     found = next((x for x in pr.get("old_lines", []) if x["heard"] == sound), None)
+    lines = found and found["lines"]
+    if not found:  # the same takes with other starts
+        known = pr.get("old_lines", []) + ([{"heard": pr["heard"], "lines": pr["lines"]}] if pr.get("heard") else [])
+        found = next((x for x in reversed(known) if same_takes(x["heard"], sound)), None)
+        lines = found and moved_lines(pr, found["lines"], found["heard"], sound)
     if found:
         remember_lines(pr)
-        pr["lines"], pr["heard"] = found["lines"], sound
+        pr["lines"], pr["heard"] = lines, sound
     return bool(found)
 
 
@@ -1575,11 +1727,14 @@ def work(pr, key):
         name = "%s-%s-%d.%s" % (key.replace(":", "-"), pr["id"], time.time() * 1000, ext) if ext else ""
         extra = maker(pr, key, MEDIA / name) or {}
         with lock:
-            if key.partition(":")[0] in ("draft", "final", "film"):
+            before = finished(pr) if kind == "film" else None
+            if kind in ("draft", "final", "film"):
                 put_aside(a)
             for old in ("pending", "next_made_from", "next_seconds", "own", "draft_id", "expires", "service"):
                 a.pop(old, None)
             a.update(dict({"made_from": made_from}, **extra), status="ready", file=name, mode=made_mode, error=None)
+            if kind == "film":
+                follow(pr, before, finished(pr))
     except Exception as e:  # shown next to the take; one failing must not stop the others
         with lock:
             a = pr["assets"][key]
@@ -1909,6 +2064,9 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         pr["post"] = clean_post(body)
                     save_state()
+            elif path == "/api/cut":
+                with cutting:
+                    cut_opening(pr, str(body.get("id")), body.get("at"))
             elif path == "/api/cover":
                 draw_cover(pr, body)
             elif path == "/api/key":

@@ -151,6 +151,88 @@ def to_lines(words, longest=36):
     return lines
 
 
+# ---------- the first moment of a take ----------
+
+RATE, WIDTH = 24, 72  # pictures per second and their width, for find_action()
+
+
+def small_frames(ffmpeg, video, seconds):
+    """The start of a video as small grey pictures."""
+    import numpy
+    r = subprocess.run([ffmpeg, "-v", "error", "-i", str(video), "-t", str(seconds), "-vf", "fps=%d,scale=%d:-2,format=gray" % (RATE, WIDTH),
+                        "-f", "image2pipe", "-c:v", "pgm", "-"], stdin=subprocess.DEVNULL, capture_output=True)
+    size = re.match(rb"P5\s(\d+) (\d+)\s255\s", r.stdout)
+    if not size:
+        return []
+    w, h, head = int(size.group(1)), int(size.group(2)), size.end()
+    data = numpy.frombuffer(r.stdout, numpy.uint8)
+    return data[:len(data) // (head + w * h) * (head + w * h)].reshape(-1, head + w * h)[:, head:].reshape(-1, h, w).astype(float)
+
+
+def likeness(frame, picture):
+    """How well a picture, at its best place in the frame, matches it: 1 is the same. Brightness and contrast don't matter."""
+    import numpy
+    h, w = picture.shape
+    p = picture - picture.mean()
+    size = frame.shape
+    f = frame - frame.mean()
+    match = numpy.fft.irfft2(numpy.fft.rfft2(f) * numpy.conj(numpy.fft.rfft2(p, size)), size)[:size[0] - h + 1, :size[1] - w + 1]
+
+    def sums(x):
+        s = numpy.pad(x, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+        return s[h:, w:] - s[:-h, w:] - s[h:, :-w] + s[:-h, :-w]
+    spread = sums(f * f) - sums(f) ** 2 / (h * w)
+    return float((match / numpy.sqrt(numpy.maximum(spread, h * w * 25) * max((p * p).sum(), 1))).max())
+
+
+def find_action(ffmpeg, video, pictures, longest=4):
+    """When the reference pictures are gone and the film begins, in seconds. The model films on from one picture that
+    holds all reference pictures side by side, so many takes start with it: some leave it with a cut, others move out of it.
+    0 = the take starts right away. None = the pictures are still there after the longest time."""
+    from PIL import Image
+    import numpy
+    frames = small_frames(ffmpeg, video, longest + 1)
+    if not len(frames):
+        return 0
+    high, wide = frames[0].shape
+    sizes = []
+    for p in pictures:
+        with Image.open(p) as im:
+            im = im.convert("L")
+            for w in numpy.unique(numpy.geomspace(wide / 5, wide, 22).astype(int)):
+                h = round(im.height * w / im.width)
+                if 12 <= h <= high:
+                    sizes.append((p, w, numpy.asarray(im.resize((int(w), h), Image.BOX), float)))
+    seen = {p for p, _, x in sizes if likeness(frames[0], x) > 0.85}
+    if not seen:
+        return 0
+    sizes = [x for x in sizes if x[0] in seen]
+    change = [0.0] + [float(abs(a - b).mean()) for a, b in zip(frames[1:], frames)]
+    # A single picture that fills the frame has no edges to leave, so a smaller difference counts there.
+    end = next((n for n, f in enumerate(frames) if all(likeness(f, x) < (0.9 if w > 0.9 * wide else 0.8) for _, w, x in sizes)), None)
+    if end is None or end > longest * RATE:
+        return None
+    after = min(end + round(1.5 * RATE), len(change) - 1)
+    cut = next((n for n in range(end, min(end + RATE, after)) if change[n] > 30 and change[n] > 4 * max(change[n - 1], change[n + 1])), None)
+    if cut is not None:  # what is left of the pictures goes with a cut
+        return round(cut / RATE, 3)
+
+    def bars(f):
+        """Black beside the pictures, down a good part of the left or right edge."""
+        return max((f[:, x] < 18).mean() for x in (0, -1)) > 0.3
+    if bars(frames[0]):
+        while end < after and bars(frames[end]):
+            end += 1
+    # The pictures may still be sliding out. That movement ends at once, unlike the movement of a scene.
+    for n in range(end, after):
+        if change[n] < 6:
+            break
+        if change[n + 1] < change[n] / 3:
+            end = n + 1
+            break
+    return round(end / RATE, 3)
+
+
 # ---------- drawing ----------
 
 def font(size, weight):
