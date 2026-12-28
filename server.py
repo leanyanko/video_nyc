@@ -446,7 +446,9 @@ def view(pr):
             if tid and tid not in ids:
                 continue
             assets[key] = {k: a.get(k) for k in ("status", "error", "file", "mode", "own", "quality", "progress", "ideas")}
-            assets[key]["outdated"] = bool(a.get("file")) and not a.get("own") and a.get("made_from") != signature(pr, key)
+            assets[key]["outdated"] = bool(a.get("file")) and not a.get("own") and signature(pr, key) not in (a.get("made_from"), a.get("accepted"))
+            assets[key]["versions"] = versions(pr, key)
+            assets[key]["expires"], assets[key]["again"] = a.get("expires"), bool(a.get("draft_id"))
         projects = [{"id": x["id"], "title": x["project"]["title"], "film": bool(x["assets"].get("film", {}).get("file")),
                      "busy": any(a.get("status") == "working" for a in x["assets"].values())} for x in state["projects"]]
         done = finished(pr)
@@ -751,16 +753,17 @@ def make_draft(pr, key, target):
         hero, size = pr["assets"].get("character", {}), frame_size(pr, 480)
         # After a restart the pending request may be older than the current storyboard.
         seconds = pr["assets"][key].setdefault("next_seconds", seconds)
+        shown = [s["id"] for s in t["scenes"]] if seconds == t["seconds"] else None
         extra = [library()["assets"][k]["file"] for _, k in references(pr, t)]
     if not hero.get("file") or (hero.get("mode") != mode() and not hero.get("own")):
         raise Problem("Make or add the main character first, so that every scene shows the same person.")
     if mode() == "practice":
         practice_video(key, size, seconds, target)
-        return {"draft_id": "practice", "seconds": seconds}
+        return {"draft_id": "practice", "seconds": seconds, "scenes": shown}
     result = run(pr, key, service(), {"prompt": prompt, "images": [as_base64(MEDIA / f) for f in [hero["file"]] + extra],
                                       "seconds": seconds, "aspect": aspect})
     download(result["url"], target)
-    return {"draft_id": result["draft_id"], "expires": result["expires"], "seconds": seconds,
+    return {"draft_id": result["draft_id"], "expires": result["expires"], "seconds": seconds, "scenes": shown,
             "service": result["service"]}
 
 
@@ -768,13 +771,15 @@ def make_final(pr, key, target):
     with lock:
         draft = dict(pr["assets"].get("draft:" + key.partition(":")[2], {}))
         size = frame_size(pr, 1080)
+    if draft.get("file") and not draft.get("draft_id"):
+        raise Problem("This draft is from before the app kept versions, so it can't be remade in 1080p.")
     if not draft.get("draft_id") or draft.get("mode") != mode():
         raise Problem("Film a draft of this part first.")
     if mode() == "practice":
         practice_video(key.replace("final", "draft"), size, draft["seconds"], target)
         return {"seconds": draft["seconds"]}
     if draft.get("expires") and draft["expires"] < time.time() * 1000:
-        raise Problem("This draft is too old to turn into 1080p. Make a new draft.")
+        raise Problem("The video service turns a draft into 1080p only for a limited time, and that is over for this one.")
     # Only the service that filmed the draft can turn it into 1080p.
     if not read_key(draft["service"]):
         raise Problem("This draft was made with %s. Add that key again, or make a new draft."
@@ -827,13 +832,28 @@ def practice_lines(pr):
     return lines
 
 
+def remember_lines(pr):
+    """Keeps corrected subtitles for the day the same version is chosen again."""
+    if pr.get("heard"):
+        pr["old_lines"] = [x for x in pr.get("old_lines", []) if x["heard"] != pr["heard"]][-19:]
+        pr["old_lines"].append({"heard": pr["heard"], "lines": pr["lines"]})
+
+
+def recall_lines(pr, sound):
+    found = next((x for x in pr.get("old_lines", []) if x["heard"] == sound), None)
+    if found:
+        remember_lines(pr)
+        pr["lines"], pr["heard"] = found["lines"], sound
+    return bool(found)
+
+
 def make_subtitles(pr, key, target):
     """Listens to the video if that was not done yet, then draws the lines onto a copy of it."""
     def tell(text):
         pr["assets"][key]["progress"] = text
     with lock:
         video = finished(pr)
-        heard = video and pr.get("heard") == video["sound"]
+        heard = video and (pr.get("heard") == video["sound"] or recall_lines(pr, video["sound"]))
     if not video:
         raise Problem("Finish the video first.")
     source = MEDIA / video["file"]
@@ -852,6 +872,7 @@ def make_subtitles(pr, key, target):
             if not lines and not pr["project"]["caption"].strip():
                 raise Problem("I heard no English speech in this video.")
             with lock:
+                remember_lines(pr)
                 pr["lines"], pr["heard"] = clean_lines(lines), video["sound"]
         tell("Putting the subtitles on the video…")
         with lock:
@@ -927,6 +948,122 @@ def make_ideas(pr, key, target):
     return {"ideas": finish.suggest(read_key("anthropic"), script, spoken, stills)}
 
 
+# ---------- earlier versions ----------
+# A new draft, 1080p take or joined film does not replace the last one: that moves to the asset's "versions".
+
+VERSION = ("file", "seconds", "scenes", "made_from", "accepted", "mode", "draft_id", "expires", "service", "quality", "drafts")
+
+
+def put_aside(a):
+    """Moves the current result to the list of versions."""
+    if a.get("file"):
+        a.setdefault("versions", []).append({k: a[k] for k in VERSION if a.get(k) is not None})
+    for k in VERSION:
+        a.pop(k, None)
+
+
+def bring_back(a, version):
+    a["versions"].remove(version)
+    put_aside(a)
+    a.update(version, status="ready", error=None)
+
+
+def made_at(name):
+    """File names end with the time in milliseconds."""
+    return int(re.search(r"(\d+)\.\w+$", name).group(1))
+
+
+def scenes_of(pr, tid, version):
+    """The scenes a draft shows, if they are still there, in the same order and with the same total length."""
+    ids = [s["id"] for s in pr["project"]["scenes"]]
+    seconds = [s["seconds"] for s in pr["project"]["scenes"]]
+    if tid not in ids:
+        return []
+    first, last, total = ids.index(tid), ids.index(tid), 0
+    while last < len(ids) and total < version.get("seconds", 0):
+        total += seconds[last]
+        last += 1
+    found = ids[first:last]
+    return found if total == version.get("seconds") and version.get("scenes") in (None, found) else []
+
+
+def choose(pr, key, name):
+    """Makes an earlier version the current one. It counts as up to date until the script changes again."""
+    kind, _, tid = key.partition(":")
+    a = pr["assets"].get(key) or {}
+    version = next((v for v in a.get("versions", []) if v["file"] == name and v.get("mode") == mode()), None)
+    final = pr["assets"].get("final:" + tid, {})
+    if kind not in ("draft", "film") or not version:
+        raise Problem("That version is gone. Reload the page.")
+    if "working" in (a.get("status"), final.get("status")):
+        raise Problem("Wait until this part is finished, then choose.")
+    shown = scenes_of(pr, tid, version) if kind == "draft" else []
+    if shown and [s["id"] for s in take_by_id(pr, tid)["scenes"]] != shown:
+        # It was filmed when the parts were divided in another way, so divide them that way again.
+        scenes = pr["project"]["scenes"]
+        ids = [s["id"] for s in scenes]
+        after = scenes[ids.index(shown[-1]) + 1:]
+        starts = [x for x in pr["starts"] if ids.index(x) < ids.index(tid)] + [tid]
+        if after:
+            starts += [after[0]["id"]] + [after[c]["id"] for c in best_split(after)]
+        pr["starts"] = starts
+        settle(pr)
+        if pr["starts"] != starts:
+            pr["project"]["split"] = "manual"
+            for s in scenes[1:]:
+                s["cut"] = s["id"] in starts
+            settle(pr)
+        pr["rev"] += 1
+    bring_back(a, version)
+    a["accepted"] = signature(pr, key)
+    if final:
+        final["error"] = None  # it was about the other version
+    if kind == "draft":  # and the 1080p version that was made from it, if there is one
+        wanted = signature(pr, "final:" + tid)
+        match = next((v for v in final.get("versions", []) if v.get("made_from") == wanted), None)
+        if final.get("made_from") != wanted and match:
+            bring_back(final, match)
+
+
+def versions(pr, key):
+    """All versions of a draft or a film, oldest first, for the page."""
+    a = pr["assets"][key]
+    kind, _, tid = key.partition(":")
+    if kind not in ("draft", "film"):
+        return []
+    final = pr["assets"].get("final:" + tid, {})
+    sharp = {f.get("made_from") for f in [final] + final.get("versions", []) if f.get("file")}
+    numbers = {s["id"]: n for n, s in enumerate(pr["project"]["scenes"], 1)}
+    out = []
+    for v in ([a] if a.get("file") else []) + a.get("versions", []):
+        if v.get("mode") != mode():
+            continue
+        shown = [numbers[x] for x in scenes_of(pr, tid, v)] if kind == "draft" else []
+        made = hashlib.sha256(json.dumps([mode(), v["file"]]).encode()).hexdigest()[:16]  # as in signature() for "final"
+        out.append({"file": v["file"], "at": made_at(v["file"]), "seconds": v.get("seconds") or seconds_of(v["file"]),
+                    "scenes": shown and [shown[0], shown[-1]], "expires": v.get("expires"), "sharp": made in sharp,
+                    "quality": v.get("quality"), "again": bool(v.get("draft_id")), "current": v is a})
+    return sorted(out, key=lambda v: v["at"])
+
+
+def find_old_drafts():
+    """Drafts and films made before the app kept versions are still in the media folder. List them again.
+    They can be watched and joined, but their number at the video service is lost, so not remade in 1080p."""
+    known = {v.get("file") for pr in state["projects"] for a in pr["assets"].values() for v in [a] + a.get("versions", [])}
+    projects = {pr["id"]: pr for pr in state["projects"]}
+    for f in sorted(MEDIA.glob("*.mp4")):
+        m = re.fullmatch(r"(draft-[a-z0-9]+|film)(?:-([a-z0-9]+))?-\d{13}\.mp4", f.name)
+        pr = m and projects.get(m.group(2) or "first")
+        if not pr or f.name in known or not seconds_of(f.name):
+            continue
+        a = pr["assets"].get(m.group(1).replace("-", ":"))
+        # A film that was joined twice from the same parts is the same file twice.
+        same = [v for v in [a] + a.get("versions", []) if v.get("file") and (MEDIA / v["file"]).is_file()
+                and (MEDIA / v["file"]).stat().st_size == f.stat().st_size] if a else []
+        if a and not same:
+            a.setdefault("versions", []).append({"file": f.name, "seconds": round(seconds_of(f.name)), "mode": a.get("mode") or "real"})
+
+
 MAKERS = {"character": (make_character, "jpg"), "person": (make_person, "jpg"), "draft": (make_draft, "mp4"),
           "final": (make_final, "mp4"), "film": (make_film, "mp4"),
           "subtitles": (make_subtitles, "mp4"), "ideas": (make_ideas, None)}
@@ -944,6 +1081,8 @@ def work(pr, key):
         name = "%s-%s-%d.%s" % (key.replace(":", "-"), pr["id"], time.time() * 1000, ext) if ext else ""
         extra = maker(pr, key, MEDIA / name) or {}
         with lock:
+            if key.partition(":")[0] in ("draft", "final", "film"):
+                put_aside(a)
             for old in ("pending", "next_made_from", "next_seconds", "own", "draft_id", "expires", "service"):
                 a.pop(old, None)
             a.update(dict({"made_from": made_from}, **extra), status="ready", file=name, mode=made_mode, error=None)
@@ -1201,6 +1340,10 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/library":
                 with lock:
                     change_library(pr, body)
+            elif path == "/api/choose":
+                with lock:
+                    choose(pr, str(body.get("key")), str(body.get("file")))
+                    save_state()
             elif path == "/api/lines":
                 with lock:
                     pr["lines"] = clean_lines(body["lines"])
@@ -1263,6 +1406,10 @@ if __name__ == "__main__":
                 used += s["seconds"]
         settle(item)
     add_waiting_videos()
+    try:
+        find_old_drafts()
+    except Problem as e:  # without ffmpeg; the app itself still works
+        print(e)
     resume()
     print("One Minute is running at http://127.0.0.1:%d  (press Ctrl+C to stop)" % PORT)
     try:

@@ -35,6 +35,12 @@ differ between parts, so describe them the same way in each part.
 Prices in December 2026 are the same on both: drafts $0.066 per second, 1080p $0.246 per second.
 45 seconds is about $2.97 as a draft and $11.07 more in 1080p.
 
+## Versions
+
+Filming or joining again never replaces what you had. Every draft and joined film stays in a list beside the video, and one press makes
+it the current one, together with its 1080p version. If a draft was filmed with other parts, the parts change back with it.
+The list also shows until when a draft can be remade in 1080p: with fal.ai that is one hour after filming.
+
 ## A whole scenario at once
 
 "Add a scenario" takes pasted text, a Word file or a text file. Headings such as "Scene 1 — Title" or

@@ -44,6 +44,7 @@ button:disabled{opacity:.45;cursor:default}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.row label{margin:0 0 12px}.row .grow{flex:1;min-width:180px}
 .note{font-size:14px;color:var(--soft)}.err{color:var(--bad);font-size:14px;margin:8px 0;overflow-wrap:anywhere}
 .film{display:grid;grid-template-columns:minmax(0,300px) 1fr;gap:20px;padding:20px 0}
+.versions{margin-top:10px}.versions p{margin:0 0 6px}.versions button{display:block;width:100%;text-align:left;font-size:14px;padding:6px 10px;margin:0 0 6px}.versions button[aria-pressed=true]{border-color:var(--go);box-shadow:inset 0 0 0 1px var(--go)}.versions small{display:block;color:var(--soft)}
 .shelf{margin-bottom:32px}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;margin:12px 0}
 .card{border:1px solid var(--line);border-radius:8px;padding:12px}.card .frame{aspect-ratio:4/3;margin-bottom:10px}.card .frame img{object-fit:contain}.card label{margin-bottom:8px}.card textarea{min-height:60px}.card button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}
 .finish{display:grid;gap:20px;margin:12px 0 32px;align-items:start}
@@ -284,7 +285,7 @@ function buildScenes() {
       el('a', {id: 'g-' + t.id, className: 'button', textContent: 'Download', hidden: true}),
       el('button', {id: 'd-' + t.id, onclick: () => make('draft', [t.id])}),
       el('button', {id: 'q-' + t.id, onclick: () => make('final', [t.id])}),
-      el('div', {className: 'note', id: 'n-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id})),
+      el('div', {className: 'note', id: 'n-' + t.id}), el('div', {className: 'versions', id: 'v-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id})),
     el('div', {}, ...t.scenes.map(s => {
       const i = all.indexOf(s);
       const bind = (e, prop, read) => { e.dataset.field = prop + s.id; e.oninput = () => { s[prop] = read(e); later(); }; return e; };
@@ -349,8 +350,9 @@ function paint() {
     $('d-' + t.id).textContent = `${has(d) ? 'Film this part again' : 'Film this part'} (${cost('draft', [t])})`;
     $('d-' + t.id).disabled = busy(t) || !heroReady;
     $('q-' + t.id).textContent = `Make 1080p (${cost('final', [t])})`;
-    $('q-' + t.id).disabled = busy(t) || !has(d) || usable(q);
+    $('q-' + t.id).disabled = busy(t) || !has(d) || usable(q) || tooLate(asset(d));
     $('n-' + t.id).textContent = busy(t) ? '' : has(d) && !usable(d) ? 'This was filmed before your last change.' : usable(q) ? 'Showing 1080p.' : has(d) ? 'Showing the 480p draft.' : '';
+    paintVersions($('v-' + t.id), d, busy(t));
     $('e-' + t.id).textContent = asset(q).error || asset(d).error || '';
   });
   const total = sum(), all = p.scenes;
@@ -370,7 +372,7 @@ function paint() {
   $('clock').replaceChildren(...list.flatMap(t => t.scenes.map(s => { const a = el('a', {href: '#' + S.id, onclick: e => { e.preventDefault(); $('scene-' + s.id).scrollIntoView({behavior: 'smooth'}); }, textContent: s.title, title: `${s.title}, ${s.seconds} seconds`, className: usable('draft:' + t.id) ? 'ready' : ''}); a.style.flex = s.seconds + ' 1 0'; return a; })));
 
   const needD = list.filter(t => !usable('draft:' + t.id) && !busy(t));
-  const needQ = list.filter(t => usable('draft:' + t.id) && !usable('final:' + t.id) && !busy(t));
+  const needQ = list.filter(t => usable('draft:' + t.id) && !usable('final:' + t.id) && !busy(t) && !tooLate(asset('draft:' + t.id)));
   const everyPart = list.length === 2 ? 'both' : `all ${list.length}`;
   const again = one && !needD.length && !busy(list[0]);
   $('drafts').textContent = one ? `${again ? 'Film a new draft' : 'Film a draft'} (${cost('draft', list)})`
@@ -390,7 +392,8 @@ function paint() {
 
   const f = asset('film');
   if (!one && f.status && (f.mode === S.mode || !f.file)) {
-    if (!$('filmFrame')) $('film').replaceChildren(el('div', {className: 'film'}, el('div', {id: 'filmFrame'}), el('div', {id: 'filmSide'})));
+    if (!$('filmFrame')) $('film').replaceChildren(el('div', {className: 'film'}, el('div', {id: 'filmFrame'}), el('div', {}, el('div', {id: 'filmSide'}), el('div', {id: 'filmVersions', className: 'versions'}))));
+    paintVersions($('filmVersions'), 'film', working('film'));
     fill($('filmFrame'), ['film'], 'No film yet');
     $('filmSide').replaceChildren(el('h2', {textContent: p.title || 'Your film'}),
       el('p', {className: f.error ? 'err' : 'note', textContent: f.error || (f.outdated ? 'Something changed since this was joined. Join again to update it.' : f.quality || '')}),
@@ -398,6 +401,34 @@ function paint() {
   } else $('film').replaceChildren();
   paintLibrary();
   paintFinish(one);
+}
+
+// ---------- earlier versions ----------
+const clock = ms => new Date(ms).toLocaleString([], {...(new Date(ms).toDateString() === new Date().toDateString() ? {} : {month: 'short', day: 'numeric'}), hour: 'numeric', minute: '2-digit'});
+// Until when the service still turns a draft into 1080p.
+const tooLate = v => !v.again || (v.expires && v.expires < Date.now());
+function sharpNote(v) {
+  return v.sharp ? '1080p made' : tooLate(v) ? 'Too late for 1080p' : v.expires ? `1080p possible until ${clock(v.expires)}` : '1080p possible';
+}
+function paintVersions(box, key, busy) {
+  const list = asset(key).versions || [], film = key === 'film';
+  const now = JSON.stringify([key, busy, list, film || list.map(sharpNote)]);
+  if (box.dataset.now === now) return;
+  box.dataset.now = now;
+  if (!list.length || (film && list.length < 2)) return box.replaceChildren();
+  box.replaceChildren(el('p', {className: 'note', textContent: list.length > 1 ? 'All versions. Press one to use it.' : ''}),
+    ...list.map((v, n) => {
+      const b = el('button', {disabled: busy, onclick: () => v.current || pickVersion(key, v.file)}, `${n + 1}. ${clock(v.at)}, ${Math.round(v.seconds)} s`,
+        el('small', {textContent: film ? v.quality || '' : [v.scenes.length ? (v.scenes[0] === v.scenes[1] ? `Scene ${v.scenes[0]}` : `Scenes ${v.scenes[0]}–${v.scenes[1]}`) : 'From an earlier script', sharpNote(v)].join('. ')}));
+      b.setAttribute('aria-pressed', v.current);
+      return b;
+    }));
+}
+async function pickVersion(key, file) {
+  $('message').textContent = '';
+  if (timer) save();
+  await saving;
+  try { const j = await post('/api/choose', {key, file}); j.rev === S.rev ? take(j) : open(j); } catch (e) { show(e); }
 }
 
 // ---------- places and other people ----------
