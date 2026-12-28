@@ -49,7 +49,7 @@ APIS = {
               "about": "Films with the same model, billed by Kling. It opens 4.5 Preview to selected developers only, and "
                        "does not refund balance, so check that your account has it before you add money."},
     "anthropic": {"name": "Anthropic (Claude)", "url": "https://platform.claude.com/settings/keys",
-                  "about": "Suggests cover texts and splits scenarios that have no headings. Optional."},
+                  "about": "Suggests cover texts, writes the texts for your posts and splits scenarios that have no headings. Optional."},
 }
 PICTURE_MODEL = "fal-ai/flux-2"  # these three are fal.ai's names; Kling's are in submit()
 DRAFT_MODEL = "kling/v4.5-preview/reference-to-video"
@@ -468,6 +468,8 @@ def view(pr):
         shelf = [dict({k: a.get(k) for k in ("name", "about", "status", "error", "file", "mode", "own")}, key=key)
                  for key, a in library()["assets"].items()]
         return {"library": shelf, "cast": cast(pr), "finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
+                "post": clean_post(pr.get("post", {})), "old_post": "old_post" in pr,
+                "post_limits": dict(finish.POST_LIMITS, hashtags=finish.INSTAGRAM_HASHTAGS),
                 "claude": bool(read_key("anthropic")),
                 "apis": [dict(a, id=n, saved=bool(read_key(n)), video=n in SERVICES) for n, a in APIS.items()],
                 "id": pr["id"], "rev": pr["rev"], "projects": projects, "project": pr["project"], "starts": pr["starts"], "assets": assets, "mode": mode(),
@@ -977,7 +979,8 @@ def draw_cover(pr, cover):
             (MEDIA / old["file"]).unlink(missing_ok=True)
 
 
-def make_ideas(pr, key, target):
+def story(pr):
+    """What Claude gets to read about a finished video: its file, the script and the spoken words."""
     with lock:
         video, p = finished(pr), pr["project"]
         spoken = "\n".join(x["text"] for x in pr.get("lines") or []) if video and pr.get("heard") == video["sound"] else ""
@@ -986,6 +989,11 @@ def make_ideas(pr, key, target):
         raise Problem("Finish the video first.")
     if not read_key("anthropic"):
         raise Problem("Add your Anthropic key first.")
+    return video, script, spoken
+
+
+def make_ideas(pr, key, target):
+    video, script, spoken = story(pr)
     stills, length = [], seconds_of(video["file"])
     with tempfile.TemporaryDirectory() as folder:
         for n in range(12):
@@ -993,6 +1001,19 @@ def make_ideas(pr, key, target):
             still(video["file"], at, f, 400)
             stills.append((at, f.read_bytes()))
     return {"ideas": finish.suggest(read_key("anthropic"), script, spoken, stills)}
+
+
+def clean_post(post):
+    return {k: str(post.get(k) or "")[:2 * limit] for k, limit in finish.POST_LIMITS.items()}
+
+
+def make_post(pr, key, target):
+    _, script, spoken = story(pr)
+    new = clean_post(finish.write_post(read_key("anthropic"), script, spoken, pr.get("cover", {}).get("text")))
+    with lock:
+        if any(pr.get("post", {}).values()):
+            pr["old_post"] = pr["post"]  # it may hold the person's own words
+        pr["post"] = new
 
 
 # ---------- earlier versions ----------
@@ -1113,8 +1134,8 @@ def find_old_drafts():
 
 MAKERS = {"character": (make_character, "jpg"), "person": (make_person, "jpg"), "draft": (make_draft, "mp4"),
           "final": (make_final, "mp4"), "film": (make_film, "mp4"),
-          "subtitles": (make_subtitles, "mp4"), "ideas": (make_ideas, None)}
-WHOLE = ("character", "film", "subtitles", "ideas")  # made once for a video, not once for each part
+          "subtitles": (make_subtitles, "mp4"), "ideas": (make_ideas, None), "post": (make_post, None)}
+WHOLE = ("character", "film", "subtitles", "ideas", "post")  # made once for a video, not once for each part
 
 
 def work(pr, key):
@@ -1394,6 +1415,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/lines":
                 with lock:
                     pr["lines"] = clean_lines(body["lines"])
+                    save_state()
+            elif path == "/api/post":
+                with lock:
+                    if body.get("back"):
+                        pr["post"], pr["old_post"] = pr.get("old_post", {}), pr.get("post", {})
+                    else:
+                        pr["post"] = clean_post(body)
                     save_state()
             elif path == "/api/cover":
                 draw_cover(pr, body)

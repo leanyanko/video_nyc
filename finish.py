@@ -299,6 +299,26 @@ def ask_claude(key, use):
         raise Problem("Could not reach Anthropic. Check the internet connection.")
 
 
+def ask_json(key, content, schema):
+    """One question to Claude, answered in the form that schema describes."""
+    def use(client):
+        # extra_body, because the newest options are not named arguments in the older
+        # package that Python 3.9 gets. "fallbacks" lets another Claude model answer
+        # if this one's safety check declines.
+        return client.beta.messages.create(
+            model=CLAUDE, max_tokens=16000, betas=["server-side-fallback-2026-07-01"],
+            messages=[{"role": "user", "content": content}],
+            extra_body={"fallbacks": "default", "output_config": {
+                "effort": "low", "format": {"type": "json_schema", "schema": schema}}})
+    answer = ask_claude(key, use)
+    if answer.stop_reason != "end_turn":
+        raise Problem("Claude did not finish its answer (%s). Try again." % answer.stop_reason)
+    try:
+        return json.loads(next(b.text for b in reversed(answer.content) if b.type == "text"))
+    except (StopIteration, ValueError):
+        raise Problem("Claude's answer could not be read. Try again.")
+
+
 def check_claude_key(key):
     ask_claude(key, lambda client: client.models.list(limit=1))  # free
 
@@ -320,24 +340,78 @@ def suggest(key, script, spoken, stills):
         "a clear, sharp face or a telling moment, with calm space at the top or bottom for the text."
         % (script, spoken or "(not transcribed)"))})
 
-    def use(client):
-        # extra_body, because the newest options are not named arguments in the older
-        # package that Python 3.9 gets. "fallbacks" lets another Claude model answer
-        # if this one's safety check declines.
-        return client.beta.messages.create(
-            model=CLAUDE, max_tokens=16000, betas=["server-side-fallback-2026-07-01"],
-            messages=[{"role": "user", "content": content}],
-            extra_body={"fallbacks": "default", "output_config": {
-                "effort": "low", "format": {"type": "json_schema", "schema": IDEAS}}})
-    answer = ask_claude(key, use)
-    if answer.stop_reason != "end_turn":
-        raise Problem("Claude did not finish its answer (%s). Try again." % answer.stop_reason)
-    try:
-        ideas = json.loads(next(b.text for b in reversed(answer.content) if b.type == "text"))["ideas"]
-        return [{"text": i["text"][:120], "place": i["place"],
-                 "at": stills[max(1, min(len(stills), i["picture"])) - 1][0]} for i in ideas[:6]]
-    except (StopIteration, ValueError, KeyError):
-        raise Problem("Claude's answer could not be read. Try again.")
+    ideas = ask_json(key, content, IDEAS)["ideas"]
+    return [{"text": i["text"][:120], "place": i["place"],
+             "at": stills[max(1, min(len(stills), i["picture"])) - 1][0]} for i in ideas[:6]]
+
+
+# ---------- texts for the post ----------
+# Limits on December 28, 2026. Instagram: 2,200 characters and, since December 2025, 5 hashtags.
+# YouTube: title 100, description 5,000, all tags together 500 characters, and no < or >. YouTube shows
+# up to three hashtags of the description beside the title, and says that tags play a minimal role.
+
+POST_LIMITS = {"instagram": 2200, "title": 100, "description": 5000, "tags": 500}
+INSTAGRAM_HASHTAGS = 5
+POST = {
+    "type": "object", "additionalProperties": False, "required": ["instagram", "youtube"],
+    "properties": {
+        "instagram": {
+            "type": "object", "additionalProperties": False, "required": ["caption", "hashtags"],
+            "properties": {"caption": {"type": "string", "description": "Without hashtags"},
+                           "hashtags": {"type": "array", "items": {"type": "string"}, "description": "3 to 5"}}},
+        "youtube": {
+            "type": "object", "additionalProperties": False, "required": ["title", "description", "hashtags", "tags"],
+            "properties": {"title": {"type": "string"},
+                           "description": {"type": "string", "description": "Without hashtags"},
+                           "hashtags": {"type": "array", "items": {"type": "string"}, "description": "2 or 3"},
+                           "tags": {"type": "array", "items": {"type": "string"}, "description": "8 to 12"}}}},
+}
+
+
+def hashtags(words, most):
+    clean = [re.sub(r"\W", "", w) for w in words]
+    return " ".join(["#" + w for w in dict.fromkeys(clean) if w][:most])
+
+
+def tags_length(tags):
+    """As YouTube counts: a separator between tags, and quotation marks around a tag with spaces."""
+    return sum(len(t) + (2 if " " in t else 0) for t in tags) + max(0, len(tags) - 1)
+
+
+def write_post(key, script, spoken, cover):
+    """{"instagram", "title", "description", "tags"}: texts ready to paste."""
+    got = ask_json(key, (
+        "Below are the script of a finished short vertical video, the words spoken in it, and the text on its cover picture.\n\n"
+        "<script>\n%s\n</script>\n\n<spoken>\n%s\n</spoken>\n\n<cover>\n%s\n</cover>\n\n"
+        "Write the texts for posting it, in English, once for Instagram Reels and once for YouTube Shorts. They work "
+        "differently, so don't reuse sentences.\n\n"
+        "Instagram: a caption for people who are scrolling. Only the beginning shows before \"more\", so the first line, under "
+        "125 characters, has to make them stop. Then 1 to 3 short lines in the main character's voice, and at the end one "
+        "easy question that this story makes people want to answer. Put the words somebody would search for into natural "
+        "sentences. 3 to 5 hashtags: specific to the subject, the mood and the people it is for, not generic ones such "
+        "as #viral, #fyp or #reels.\n\n"
+        "YouTube: for people who search and for the feed. The title is under 60 characters with the most important words "
+        "first, true to the video, without capitals for whole words. The description starts with one or two sentences that "
+        "say plainly what happens and who it is for, using the one or two main search words that are also in the title, then one or two more "
+        "sentences about the story. 2 or 3 hashtags. 8 to 12 tags: phrases people would type, including common other "
+        "spellings of the main words.\n\n"
+        "Say only what the script and the spoken words support. Don't give away the ending, invent links, names or later episodes, "
+        "or say that the video is a true story. The script may have scenes that turned out differently, so stay with the main events."
+        % (script, spoken or "(not transcribed)", cover or "(none)")), POST)
+    insta, tube = got["instagram"], got["youtube"]
+    tags = []
+    for t in tube["tags"]:
+        t = re.sub(r"[<>,#\"]", "", t).strip()
+        if len(t) > 1 and t not in tags and tags_length(tags + [t]) <= POST_LIMITS["tags"]:
+            tags.append(t)
+
+    def join(text, words, limit):
+        text = re.sub(r"[<>]", "", re.sub(r"(?<!\w)#\w+", "", text)).strip()
+        return text[:limit - len(words) - 2].rstrip() + ("\n\n" + words if words else "")
+    return {"instagram": join(insta["caption"], hashtags(insta["hashtags"], INSTAGRAM_HASHTAGS), POST_LIMITS["instagram"]),
+            "title": re.sub(r"[<>]", "", tube["title"]).strip()[:POST_LIMITS["title"]],
+            "description": join(tube["description"], hashtags(tube["hashtags"], 3), POST_LIMITS["description"]),
+            "tags": ", ".join(tags)}
 
 
 if __name__ == "__main__":

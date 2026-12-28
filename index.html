@@ -53,11 +53,13 @@ button:disabled{opacity:.45;cursor:default}
 .pair{display:grid;grid-template-columns:200px 1fr;gap:20px}.pair .button{margin-top:10px}
 #lines{max-height:330px;overflow:auto;margin-bottom:8px;padding:4px}
 .line{display:grid;grid-template-columns:72px 72px 1fr auto;gap:6px;margin-bottom:6px}.line input{margin:0;padding:6px 8px}.line input[type=number]{appearance:textfield;-moz-appearance:textfield}.line button{padding:4px 10px}
+.posts{display:grid;grid-template-columns:1fr 1fr;gap:28px}.posts h3{font-size:16px;margin:4px 0 10px}.posts label{margin-bottom:4px}
+.field{margin-bottom:14px}.under{display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:14px;color:var(--soft)}.under .over{color:var(--bad)}.under button{padding:4px 12px;font-size:14px}
 #ideas button{display:block;width:100%;text-align:left;margin-bottom:6px}
 input[type=range]{padding:0;accent-color:var(--go)}
 dialog{width:min(640px,92vw);border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:24px}
 dialog::backdrop{background:#0008}
-@media(max-width:760px){.pair{grid-template-columns:1fr}.pair .frame{max-width:240px}.heroGrid{grid-template-columns:110px 1fr;gap:14px}.setup,.film{grid-template-columns:1fr}.take{grid-template-columns:1fr}.take>div:first-child{position:static}.take .frame{max-width:240px}}
+@media(max-width:760px){.posts{grid-template-columns:1fr}.pair{grid-template-columns:1fr}.pair .frame{max-width:240px}.heroGrid{grid-template-columns:110px 1fr;gap:14px}.setup,.film{grid-template-columns:1fr}.take{grid-template-columns:1fr}.take>div:first-child{position:static}.take .frame{max-width:240px}}
 </style>
 <header>
   <h1>One Minute</h1>
@@ -118,7 +120,7 @@ dialog::backdrop{background:#0008}
   <section id="scenes"></section>
   <button id="add">Add a scene</button>
   </section>
-  <h2 style="margin-top:32px">3. Subtitles and cover picture</h2>
+  <h2 style="margin-top:32px">3. Subtitles, cover picture and post</h2>
   <p class="note" id="finishNote"></p>
   <section class="finish" id="finish" hidden>
     <div class="block">
@@ -147,6 +149,20 @@ dialog::backdrop{background:#0008}
         </div>
       </div>
       <div class="blockEnd"><span class="err" id="coverErr" role="alert"></span><button id="suggest"></button></div>
+    </div>
+    <div class="block">
+      <h2>Texts for your post</h2>
+      <p class="note" id="postHint"></p>
+      <div class="posts" id="posts">
+        <div><h3>Instagram</h3>
+          <div class="field"><label>Caption with hashtags<textarea data-post="instagram" rows="11"></textarea></label></div></div>
+        <div><h3>YouTube</h3>
+          <div class="field"><label>Title<input data-post="title"></label></div>
+          <div class="field"><label>Description<textarea data-post="description" rows="6"></textarea></label></div>
+          <div class="field"><label>Tags<textarea data-post="tags" rows="3"></textarea></label></div></div>
+      </div>
+      <p class="note">Both platforms ask you to say so when a realistic video is made with AI. Look for that setting when you upload.</p>
+      <div class="blockEnd"><span class="err" id="postErr" role="alert"></span><button id="oldPost">Bring back the previous texts</button><button id="writePost"></button></div>
     </div>
   </section>
 </main>
@@ -220,9 +236,10 @@ function open(j) {
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'apis', 'library', 'cast']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast']) S[k] = j[k];
   if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
     && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
+  if (!postTimer && !postSaving) S.post = j.post;
   paint();
 }
 let unsaved = 0;
@@ -242,6 +259,7 @@ async function make(kind, ids) {
   $('message').textContent = '';
   if (timer) save();
   if (linesTimer) saveLines();
+  if (postTimer) savePost();
   await saving;
   if ($('message').textContent) return; // the edit was not saved, so don't spend money on the old text
   try { take(await post('/api/make', {kind, ids})); }
@@ -250,6 +268,7 @@ async function make(kind, ids) {
 async function visit(id) {
   if (timer) save();
   if (linesTimer) saveLines();
+  if (postTimer) savePost();
   if (coverTimer) await drawCover();
   await saving;
   open(await (await fetch('/api/state?project=' + encodeURIComponent(id))).json());
@@ -539,6 +558,52 @@ async function drawCover() {
 }
 for (const id of ['coverText', 'coverAt', 'coverPlace']) $(id).oninput = coverChanged;
 $('suggest').onclick = () => S.claude ? make('ideas') : openSettings('anthropic');
+// ---------- texts for the post ----------
+let postTimer, postSaving = 0;
+function savePost() {
+  clearTimeout(postTimer); postTimer = null;
+  const mine = S;
+  postSaving++;
+  saving = saving.then(() => post('/api/post', mine.post, mine.id)).then(j => { postSaving--; take(j); }).catch(e => { postSaving--; show(e); });
+}
+// YouTube counts a separator between tags, and quotation marks around a tag with spaces.
+const tagsLength = text => text.split(',').map(t => t.trim()).filter(Boolean).reduce((n, t, i) => n + t.length + (t.includes(' ') ? 2 : 0) + (i ? 1 : 0), 0);
+document.querySelectorAll('[data-post]').forEach(e => {
+  const name = e.dataset.post, count = el('span', {id: 'count-' + name}), copy = el('button', {textContent: 'Copy', ariaLabel: 'Copy ' + name});
+  e.closest('.field').append(el('div', {className: 'under'}, count, copy));
+  e.oninput = () => { S.post[name] = e.value; clearTimeout(postTimer); postTimer = setTimeout(savePost, 500); paint(); };
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(e.value); copy.textContent = 'Copied'; }
+    catch { e.select(); copy.textContent = 'Press ⌘C'; }
+    setTimeout(() => copy.textContent = 'Copy', 1500);
+  };
+});
+function paintPost() {
+  const busy = working('post'), any = Object.values(S.post).some(Boolean);
+  document.querySelectorAll('[data-post]').forEach(e => {
+    const name = e.dataset.post, value = S.post[name], most = S.post_limits[name];
+    if (e !== document.activeElement && e.value !== value) e.value = value;
+    e.disabled = busy;
+    const size = name === 'tags' ? tagsLength(value) : [...value].length, tags = (value.match(/(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/gu) || []).length;
+    const tooMany = name === 'instagram' && tags > S.post_limits.hashtags;
+    $('count-' + name).textContent = `${size} of ${most} characters` + (name === 'instagram' ? `, ${tags} of ${S.post_limits.hashtags} hashtags` : '');
+    $('count-' + name).className = size > most || tooMany ? 'over' : '';
+  });
+  $('postHint').textContent = busy ? 'Claude is writing…' : any ? 'Change anything you like. It is saved as you type.'
+    : 'Claude writes a caption for Instagram, and a title, description and tags for YouTube. Each platform gets its own text.';
+  if (!busy) $('postHint').textContent += ' Writing sends the script, the subtitles and the cover text to Anthropic.';
+  $('postErr').textContent = asset('post').error || '';
+  $('oldPost').hidden = !S.old_post || busy;
+  $('writePost').disabled = busy;
+  $('writePost').textContent = !S.claude ? 'Add an Anthropic key' : any ? 'Write new texts (a few cents)' : 'Write the texts (a few cents)';
+}
+$('writePost').onclick = () => { document.activeElement?.blur(); S.claude ? make('post') : openSettings('anthropic'); };
+$('oldPost').onclick = async () => {
+  if (postTimer) savePost();
+  await saving;
+  try { take(await post('/api/post', {back: true})); } catch (e) { show(e); }
+};
+
 function download(id, a, what) {
   $(id).hidden = !a.file || a.mode !== S.mode;
   if (a.file) { $(id).href = '/media/' + a.file; $(id).download = (S.project.title || 'video') + ' ' + what + a.file.slice(a.file.lastIndexOf('.')); }
@@ -549,6 +614,7 @@ function paintFinish(one) {
   $('finishNote').textContent = !ready ? `You can add these when your video is ${one ? 'filmed' : 'joined'}.`
     : !one && film.outdated ? 'These are made from the joined video above. You changed something since it was joined, so join it again first if you want them on the new version.' : '';
   if (!ready) return;
+  paintPost();
   const subs = asset('subtitles'), busy = working('subtitles'), mine = subs.file && subs.mode === S.mode;
   const known = ready.heard && (S.lines.length > 0 || !!S.project.caption.trim());
   if ($('lines').dataset.now !== JSON.stringify(S.lines)) buildLines();

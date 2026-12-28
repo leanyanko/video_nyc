@@ -1,10 +1,9 @@
 """Reads a pasted or uploaded scenario and turns it into scenes. server.py uses this."""
 import io
-import json
 import re
 import zipfile
 
-from finish import CLAUDE, Problem, ask_claude
+from finish import Problem, ask_json
 
 LONGEST, SHORTEST = 45, 3  # seconds one scene can have
 CLOCK = r"\d+(?::\d\d)?"
@@ -110,19 +109,9 @@ def split_with_claude(key, text, length):
            "exactly as written. Put each spoken line on a line of its own, as Name: \"words\", with Voiceover as the "
            "name if it is heard but not said on screen, and Her or Him for the unnamed main character. If there is text to show at the end, "
            "keep it in the last scene as End caption: words. Add nothing that is not in the scenario." % (text, length))
-    answer = ask_claude(key, lambda client: client.beta.messages.create(
-        model=CLAUDE, max_tokens=16000, betas=["server-side-fallback-2026-07-01"],
-        messages=[{"role": "user", "content": ask}],
-        extra_body={"fallbacks": "default", "output_config": {
-            "effort": "low", "format": {"type": "json_schema", "schema": SPLIT}}}))
-    if answer.stop_reason != "end_turn":
-        raise Problem("Claude did not finish reading the scenario (%s). Try again." % answer.stop_reason)
-    try:
-        got = json.loads(next(b.text for b in reversed(answer.content) if b.type == "text"))
-        return got["title"], [{"title": s["title"], "seconds": max(SHORTEST, min(LONGEST, s["seconds"])),
-                               "lines": s["text"].split("\n")} for s in got["scenes"]]
-    except (StopIteration, ValueError, KeyError):
-        raise Problem("Claude's answer could not be read. Try again.")
+    got = ask_json(key, ask, SPLIT)
+    return got["title"], [{"title": s["title"], "seconds": max(SHORTEST, min(LONGEST, s["seconds"])),
+                           "lines": s["text"].split("\n")} for s in got["scenes"]]
 
 
 def read(text, length=LONGEST, claude_key=""):

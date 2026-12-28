@@ -14,7 +14,7 @@ It starts in practice mode, which makes colored test video for free. To make rea
 - **Kling, direct** (keys: https://kling.ai/dev/api-key). Kling opens 4.5 Preview to selected developers only.
   Check that your account has it before you add money, because Kling does not refund balance.
 - **fal.ai** (keys: https://fal.ai/dashboard/keys). The same model, billed through fal.ai.
-- **Anthropic** (keys: https://platform.claude.com/settings/keys). Optional: Claude suggests cover texts and splits scenarios.
+- **Anthropic** (keys: https://platform.claude.com/settings/keys). Optional: Claude suggests cover texts, writes the texts for your posts and splits scenarios.
 
 ## Several videos
 
@@ -65,6 +65,9 @@ They appear under the scenes when a video is finished (filmed in one take, or jo
 - **Cover picture**, 1080 x 1920 for a vertical video: a moment from the video with your text on it. The text stays inside the part that
   Instagram's profile grid shows. With an Anthropic key (https://platform.claude.com/settings/keys) Claude can suggest
   texts. That sends the script, the subtitles and 12 stills to Anthropic and costs a few cents.
+- **Texts for your post**, written by Claude with your Anthropic key: a caption with up to 5 hashtags for Instagram, and a title,
+  description and tags for YouTube. You can change them, and the page counts characters the way each platform does. Writing
+  sends the script, the subtitles and the cover text to Anthropic and costs a few cents. The previous texts can be brought back.
 
 The letters are Montserrat, under the SIL Open Font License (OFL.txt).
 
