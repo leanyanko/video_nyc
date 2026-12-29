@@ -70,6 +70,7 @@ keeps the main character, the look and the shape of the one you have open. "Some
   fill in "Clothes in this video" there. Their avatar stays as it is. The app can then make a picture of the same person in these
   clothes for about 6 cents (with fal.ai: Google's Nano Banana 2.1). It always starts from the avatar, so the face does not drift. Nothing is filmed
   with it before you press "Use this picture". Approved outfits are saved with the person, for free use in later videos.
+  When you change clothes, the ones in the person's description, such as "a camel wool coat", are left out of what the model reads.
 - **Places.** Scenes with the name of a place in their title use its picture. You can also choose the place for each scene.
   Up to five pictures from different angles help the model keep a room the same.
 - **Things**, such as a bag that has to look the same in every video. A scene uses a thing that its text names. If the thing belongs

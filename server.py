@@ -613,6 +613,9 @@ def cast(pr):
             title = s["title"].lower()
 
             def fits(key):
+                name = re.sub(r"\W+", "", items[key]["name"].lower())
+                if len(name) > 5 and name in re.sub(r"\W+", "", title):  # "Livingroom" and "Living room"
+                    return 9
                 return sum(bool(re.search(r"\b%s\b" % re.escape(w), title))
                            for w in re.findall(r"\w{4,}", items[key]["name"].lower()))
             places = [k for k in items if k.startswith("place:") and fits(k)]
@@ -685,8 +688,29 @@ def in_outfit(picture, text, clothes, person):
             % (person, picture, without_clothes(text), clothes.strip().rstrip(".")))
 
 
+CLOTHES = re.compile(r"\b(coat|jacket|blazer|parka|sweater|sweatshirt|jumper|cardigan|hoodie|pullover|turtleneck|shirt|t-?shirt|tee|tank top|crop top|blouse|dress|"
+                     r"gown|skirt|pants|trousers|jeans|shorts|leggings|sweatpants|bottoms|suit|vest|waistcoat|scarf|hat|cap|beanie|gloves|belt|shoes?|boots?|sneakers|"
+                     r"trainers|heels|sandals|socks|slippers|pajamas|pyjamas|nightgown|(?:bath)?robe|uniform|apron|necktie|earrings?|necklace|bracelet|sunglasses|glasses)s?\b", re.I)
+
+
 def without_clothes(text):
-    return " ".join(x for x in re.split(r"(?<=[.!?])\s+", text.strip()) if not re.search(r"\b(wears?|wearing|dressed)\b", x, re.I))
+    """A description of somebody without what they wear. The model obeys any coat that is still mentioned, also next to other clothes."""
+    kept = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
+        if re.search(r"\b(wears?|wearing|dressed)\b", sentence, re.I):
+            continue
+        parts = re.split(r",\s*(?![^()]*\))", sentence.rstrip(".!?"))
+        left = []
+        for part in parts:
+            while CLOTHES.search(part):  # "a man with curly hair in a red coat" keeps his hair
+                before = re.match(r"(.*\S)\s+(?:in|with|and|over|under)\s", part, re.I | re.S)
+                part = before.group(1) if before else ""
+            left.append(part)
+        if left == parts:
+            kept.append(sentence)
+        elif any(left):
+            kept.append(", ".join(x for x in left if x) + ".")
+    return " ".join(kept)
 
 
 def main_character(pr):
