@@ -35,17 +35,28 @@ TESTING = "TEST_SERVICE" in os.environ  # points both services at a local stand-
 KLING = os.environ.get("TEST_SERVICE", "https://api-singapore.klingai.com")
 FAL = os.environ.get("TEST_SERVICE", "https://queue.fal.run")
 
-# Both services run the same video model, Kling 4.5 Preview.
+# Both services run Kling 4.5 Preview. The other video MODELS run at fal.ai only.
 # Prices are dollars from each service's own pages, December 2026. Video is per second.
 SERVICES = {
     "kling": {"name": "Kling", "prices": {"draft": 0.066, "final": 0.246, "character": 0.063, "outfit": 0.066}},
     "fal": {"name": "fal.ai", "prices": {"draft": 0.066, "final": 0.246, "character": 0.02, "outfit": 0.063}},
 }
+# The video models. "draft" is the price for a second at "size". "name" in the prompt is how the model wants its pictures called.
+# Only Kling turns a draft into the same film in 1080p. The others film at a fixed size.
+MODELS = {
+    "kling": {"title": "Kling 4.5", "shortest": 3, "longest": 45, "draft": 0.066, "size": "480p", "sharp": True, "picture": "@image_%s"},
+    "h3": {"title": "MiniMax H3", "id": "minimax/h3/reference-to-video", "shortest": 5, "longest": 15, "draft": 0.06, "size": "768p",
+           "free": 5, "extra": 0.08, "picture": "Image %s"},  # pictures after the fifth cost extra
+    "wan": {"title": "Wan 3.0", "id": "alibaba/wan-3.0/reference-to-video", "shortest": 2, "longest": 30, "draft": 0.10, "size": "720p",
+            "picture": "Image %s"},
+    "seedance": {"title": "Seedance 2.5", "id": "bytedance/seedance-2.5/reference-to-video", "shortest": 4, "longest": 30, "draft": 0.2205,
+                 "size": "480p", "picture": "@Image%s"},
+}
 # Every API the app is connected to, for the "API settings" window. A key is stored in data/key-<id>.
 # A new video service also needs its own part in submit() and check().
 APIS = {
     "fal": {"name": "fal.ai", "url": "https://fal.ai/dashboard/keys",
-            "about": "Films with Kling 4.5 Preview and makes character pictures."},
+            "about": "Films with every video model and makes character pictures."},
     "kling": {"name": "Kling, direct", "url": "https://kling.ai/dev/api-key",
               "about": "Films with the same model, billed by Kling. It opens 4.5 Preview to selected developers only, and "
                        "does not refund balance, so check that your account has it before you add money."},
@@ -57,7 +68,7 @@ OUTFIT_MODEL = "google/nano-banana-2.1/edit"  # changes the clothes in a picture
 DRAFT_MODEL = "kling/v4.5-preview/reference-to-video"
 FINAL_MODEL = "kling/v4.5-preview/draft-to-video"
 MOST_PICTURES = 9  # reference pictures the model accepts for one take
-LONGEST_TAKE = 45  # seconds the model can make in one go
+LONGEST_TAKE = 45  # seconds the longest model can make in one go; see longest()
 SHAPES = {"9:16": (9, 16), "16:9": (16, 9)}
 
 lock = threading.RLock()
@@ -133,7 +144,7 @@ def new_project(source=None, copy=True, series=None):
             project = json.loads(json.dumps(source["project"]))
             project["title"] = (project["title"] + " (copy)")[:120]
         else:
-            project.update({k: source["project"][k] for k in ("character", "look", "aspect")})
+            project.update({k: source["project"][k] for k in ("character", "look", "aspect", "model") if k in source["project"]})
         hero = source["assets"].get("character", {})
         keep = {k: v for k, v in hero.items() if k in ("file", "own", "mode", "made_from")}
         assets = {"character": dict(keep, status="ready", error=None)} if hero.get("file") else {}
@@ -149,8 +160,15 @@ def new_project(source=None, copy=True, series=None):
 
 
 def set_project(pr, project):
-    pr["project"] = clean_project(project)
-    settle(pr)
+    before, pr["project"] = model_of(pr), clean_project(project)
+    if model_of(pr) != before:  # each model has its own parts, and what it filmed comes back with it
+        kept = pr.setdefault("model_starts", {})
+        kept[before] = pr["starts"]
+        pr["starts"] = kept.get(model_of(pr), pr["starts"])
+        settle(pr)
+        recall(pr)
+    else:
+        settle(pr)
     pr["rev"] += 1
 
 
@@ -223,9 +241,19 @@ def clean_project(p):
         # What people wear in this video, if not the clothes in their picture: {"lead" or "person:<id>": text}
         "clothes": {k: text(v, 400) for k, v in list(table(p.get("clothes")).items())[:50]
                     if re.fullmatch(WHO, k) and str(v).strip()},
+        "model": p.get("model") if p.get("model") in MODELS else "kling",
         "scenes": scenes, "length": max(5, min(300, length)),
         "split": p.get("split") if p.get("split") in ("auto", "manual") else "manual" if any(s["cut"] for s in scenes) else "auto",
     }
+
+
+def model_of(pr):
+    return pr["project"].get("model", "kling")
+
+
+def longest(pr):
+    """Seconds that the model of this video can film in one go."""
+    return MODELS[model_of(pr)]["longest"]
 
 
 def number(value, low, high):
@@ -267,9 +295,9 @@ def takes(pr):
 
 
 def settle(pr):
-    """Decides where takes begin. Up to 45 seconds is one take, unless the person
+    """Decides where takes begin. What the model can film in one go (45 seconds with Kling) is one take, unless the person
     chose the parts themselves or somebody changes clothes. Anything longer is split by best_split()."""
-    p, before = pr["project"], pr.get("starts") or []
+    p, before, limit = pr["project"], pr.get("starts") or [], longest(pr)
     filmed = any(k.startswith("draft:") and (a.get("file") or a.get("status") == "working")
                  for k, a in pr["assets"].items())
     segments, change = [], changes(pr)
@@ -283,8 +311,8 @@ def settle(pr):
         cuts = [ids.index(x) for x in before if x in ids[1:]]
         # Once something is filmed, keep the parts as they were if they still fit,
         # so that a small change does not make every finished draft useless.
-        if not (filmed and cuts and len(cuts) + 1 == fewest_parts(seg) and fits(seg, cuts)):
-            cuts = best_split(seg)
+        if not (filmed and cuts and len(cuts) + 1 == fewest_parts(seg, limit) and fits(seg, cuts, limit)):
+            cuts = best_split(seg, limit)
         starts += [ids[0]] + [ids[c] for c in cuts]
     pr["starts"] = starts
 
@@ -302,25 +330,27 @@ def changes(pr):
     return out
 
 
-def fits(scenes, cuts):
+# A scene that is too long for the model gets a take of its own, and start() asks for a shorter one.
+
+def fits(scenes, cuts, limit):
     edges = [0] + sorted(cuts) + [len(scenes)]
-    return all(sum(s["seconds"] for s in scenes[a:b]) <= LONGEST_TAKE for a, b in zip(edges, edges[1:]))
+    return all(sum(min(s["seconds"], limit) for s in scenes[a:b]) <= limit for a, b in zip(edges, edges[1:]))
 
 
-def fewest_parts(scenes):
-    parts, room = 1, LONGEST_TAKE
+def fewest_parts(scenes, limit):
+    parts, room = 1, limit
     for s in scenes:
-        if s["seconds"] > room:
-            parts, room = parts + 1, LONGEST_TAKE
-        room -= s["seconds"]
+        if min(s["seconds"], limit) > room:
+            parts, room = parts + 1, limit
+        room -= min(s["seconds"], limit)
     return parts
 
 
-def best_split(scenes):
+def best_split(scenes, limit):
     """Where to cut a script that is too long for one take. Every cut risks small
     differences in things and places, so: as few parts as possible, cuts where the
     two neighbouring scenes have least in common, and parts of similar length."""
-    count, n = fewest_parts(scenes), len(scenes)
+    count, n = fewest_parts(scenes, limit), len(scenes)
     if count == 1:
         return []
     words = [set(re.findall(r"\w{4,}", (s["title"] + " " + s["prompt"]).lower())) for s in scenes]
@@ -331,14 +361,14 @@ def best_split(scenes):
         a, b = words[i - 1], words[i]
         return len(a & b) / max(1, min(len(a), len(b)))
     most = max(shared(i) for i in range(1, n)) or 1
-    ideal = sum(s["seconds"] for s in scenes) / count
+    ideal = sum(min(s["seconds"], limit) for s in scenes) / count
     best = {(0, 0): (0, [])}  # (scenes used, parts used) -> (cost, cuts)
     for end in range(1, n + 1):
         for part in range(1, count + 1):
             options = []
             for start in range(end):
-                length = sum(s["seconds"] for s in scenes[start:end])
-                if length <= LONGEST_TAKE and (start, part - 1) in best:
+                length = sum(min(s["seconds"], limit) for s in scenes[start:end])
+                if length <= limit and (start, part - 1) in best:
                     cost, cuts = best[(start, part - 1)]
                     cost += 2 * ((length - ideal) / ideal) ** 2 + (shared(start) / most if start else 0)
                     options.append((cost, cuts + ([start] if start else [])))
@@ -1017,7 +1047,8 @@ def signature(pr, key):
     if kind == "character":
         parts = [p["aspect"], p["look"], p["character"]]
     elif kind == "draft":
-        parts = [take_prompt(pr, take_by_id(pr, tid))] + [f for _, _, _, f in references(pr, take_by_id(pr, tid))]
+        parts = [] if model_of(pr) == "kling" else [model_of(pr)]
+        parts += [take_prompt(pr, take_by_id(pr, tid))] + [f for _, _, _, f in references(pr, take_by_id(pr, tid))]
     elif kind == "person":
         parts = [a[key].get("about")]
     elif kind == "outfit":
@@ -1043,7 +1074,7 @@ def view(pr):
             tid = key.partition(":")[2]
             if tid and tid not in ids:
                 continue
-            assets[key] = {k: a.get(k) for k in ("status", "error", "file", "mode", "own", "quality", "progress", "ideas")}
+            assets[key] = {k: a.get(k) for k in ("status", "error", "file", "mode", "own", "quality", "progress", "ideas", "model")}
             if tid:
                 assets[key]["file"], assets[key]["cut"] = shown(pr, a.get("file")), {k: cut_of(pr, a.get("file"))[k] for k in ("start", "sound")}
             assets[key]["outdated"] = bool(a.get("file")) and not a.get("own") and signature(pr, key) not in (a.get("made_from"), a.get("accepted"))
@@ -1073,8 +1104,9 @@ def view(pr):
                 "claude": bool(read_key("anthropic")),
                 "apis": [dict(a, id=n, saved=bool(read_key(n)), video=n in SERVICES) for n, a in APIS.items()],
                 "id": pr["id"], "rev": pr["rev"], "projects": projects, "project": pr["project"], "starts": pr["starts"], "assets": assets, "mode": mode(),
-                "prices": SERVICES[service()]["prices"], "service": service(),
-                "keys": [n for n in SERVICES if read_key(n)], "longest": LONGEST_TAKE}
+                "prices": dict(SERVICES[service()]["prices"], draft=MODELS[model_of(pr)]["draft"]), "service": service(),
+                "models": [dict({k: v for k, v in m.items() if k != "picture"}, id=n, ready=mode() == "practice" or n == "kling" or bool(read_key("fal"))) for n, m in MODELS.items()],
+                "keys": [n for n in SERVICES if read_key(n)], "longest": longest(pr), "longest_scene": LONGEST_TAKE}
 
 
 # ---------- the video services ----------
@@ -1187,10 +1219,29 @@ def change_key(name, key, remove):
     return note
 
 
+def other_model(model, job):
+    """The order for a take with one of the other MODELS. Their own rewriting of the text is off, because it can change what people say."""
+    m = MODELS[model]
+    body = {"prompt": re.sub(r"@image_(\d+)", lambda x: m["picture"] % x.group(1), job["prompt"]),
+            "duration": max(m["shortest"], job["seconds"]), "aspect_ratio": job["aspect"], "resolution": m["size"]}
+    pictures = ["data:image/jpeg;base64," + x for x in job["images"]]
+    if model == "h3":
+        body.update(resolution="768P", reference_image_urls=pictures, prompt_expansion_mode="disabled")
+    elif model == "wan":
+        body.update(reference_image_urls=pictures, enable_prompt_expansion=False, audio=True)
+    else:
+        body.update(image_urls=pictures, duration=str(body["duration"]), generate_audio=True)
+    return body
+
+
 def submit(name, kind, job):
     """Orders one picture or video. Returns what is needed to ask for it later."""
     if name == "fal":
         model = {"character": PICTURE_MODEL, "outfit": OUTFIT_MODEL, "draft": DRAFT_MODEL, "final": FINAL_MODEL}[kind]
+        other = job.get("model", "kling")
+        if kind == "draft" and other != "kling":
+            r = call(name, FAL + "/" + MODELS[other]["id"], other_model(other, job))
+            return {"service": name, "status": r["status_url"], "response": r["response_url"]}
         body = {
             "character": lambda: {"prompt": job["prompt"], "output_format": "jpeg",
                                   "image_size": {"width": job["size"][0], "height": job["size"][1]}},
@@ -1550,30 +1601,36 @@ def make_draft(pr, key, target):
         seconds = pr["assets"][key].setdefault("next_seconds", seconds)
         shown = [s["id"] for s in t["scenes"]] if seconds == t["seconds"] else None
         pictures = [f for _, _, _, f in references(pr, t)]
+        model = pr["assets"][key].setdefault("next_model", model_of(pr))
     if not hero.get("file") or (hero.get("mode") != mode() and not hero.get("own")):
         raise Problem("Make or add the main character first, so that every scene shows the same person.")
     if mode() == "practice":
         practice_video(key, size, seconds, target)
-        return {"draft_id": "practice", "seconds": seconds, "scenes": shown}
-    result = run(pr, key, service(), {"prompt": prompt + OPENING, "images": [as_base64(MEDIA / f) for f in pictures],
+        return dict({"draft_id": "practice"} if model == "kling" else {}, seconds=seconds, scenes=shown, model=model)
+    # Only Kling opens a take with the reference pictures side by side.
+    result = run(pr, key, service() if model == "kling" else "fal", {
+        "model": model, "prompt": prompt + (OPENING if model == "kling" else ""), "images": [as_base64(MEDIA / f) for f in pictures],
                                       "seconds": seconds, "aspect": aspect})
     download(result["url"], target)
     try:
         # The picture to start from may fill the first shot, so it can't show where the reference pictures end.
-        cut = find_cut(target.name, [f for f in pictures if f != pr.get("opening", {}).get("file")]) if (DATA / "models" / finish.SPEECH_MODEL).is_dir() else None
+        cut = find_cut(target.name, [f for f in pictures if f != pr.get("opening", {}).get("file")]) if model == "kling" and (DATA / "models" / finish.SPEECH_MODEL).is_dir() else None
         if cut:
             with lock:
                 pr.setdefault("cuts", {})[target.name] = cut
     except Exception as e:  # the whole take is there, and the page has a button for this
         print("The opening pictures of %s were not cut: %s" % (target.name, e))
-    return {"draft_id": result["draft_id"], "expires": result["expires"], "seconds": seconds, "scenes": shown,
-            "service": result["service"]}
+    sharp = MODELS[model].get("sharp")
+    return {"draft_id": sharp and result["draft_id"], "expires": sharp and result["expires"], "seconds": seconds, "scenes": shown,
+            "service": result["service"], "model": model}
 
 
 def make_final(pr, key, target):
     with lock:
         draft = dict(pr["assets"].get("draft:" + key.partition(":")[2], {}))
         size = frame_size(pr, 1080)
+    if draft.get("file") and draft.get("model", "kling") != "kling":
+        raise Problem("Only drafts from Kling can be remade in 1080p.")
     if draft.get("file") and not draft.get("draft_id"):
         raise Problem("This draft is from before the app kept versions, so it can't be remade in 1080p.")
     if not draft.get("draft_id") or draft.get("mode") != mode():
@@ -1815,7 +1872,7 @@ def make_post(pr, key, target):
 # ---------- earlier versions ----------
 # A new draft, 1080p take or joined film does not replace the last one: that moves to the asset's "versions".
 
-VERSION = ("file", "seconds", "scenes", "made_from", "accepted", "mode", "draft_id", "expires", "service", "quality", "drafts")
+VERSION = ("file", "seconds", "scenes", "made_from", "accepted", "mode", "draft_id", "expires", "service", "quality", "drafts", "model")
 
 
 def put_aside(a):
@@ -1869,7 +1926,7 @@ def choose(pr, key, name):
         after = scenes[ids.index(shown[-1]) + 1:]
         starts = [x for x in pr["starts"] if ids.index(x) < ids.index(tid)] + [tid]
         if after:
-            starts += [after[0]["id"]] + [after[c]["id"] for c in best_split(after)]
+            starts += [after[0]["id"]] + [after[c]["id"] for c in best_split(after, longest(pr))]
         pr["starts"] = starts
         settle(pr)
         if pr["starts"] != starts:
@@ -1882,11 +1939,41 @@ def choose(pr, key, name):
     a["accepted"] = signature(pr, key)
     if final:
         final["error"] = None  # it was about the other version
-    if kind == "draft":  # and the 1080p version that was made from it, if there is one
-        wanted = signature(pr, "final:" + tid)
-        match = next((v for v in final.get("versions", []) if v.get("made_from") == wanted), None)
-        if final.get("made_from") != wanted and match:
-            bring_back(final, match)
+    if kind == "draft":
+        bring_final(pr, tid)
+
+
+def bring_final(pr, tid):
+    """The 1080p version that was made from the current draft, if there is one."""
+    final, wanted = pr["assets"].get("final:" + tid, {}), signature(pr, "final:" + tid)
+    match = next((v for v in final.get("versions", []) if v.get("made_from") == wanted), None)
+    if final.get("made_from") != wanted and match and final.get("status") != "working":
+        bring_back(final, match)
+
+
+def recall(pr):
+    """After a change of the model: shows what this model has filmed of the present parts, and the film that was joined from that."""
+    for t in takes(pr):
+        key = "draft:" + t["id"]
+        a = pr["assets"].get(key)
+        if not a or a.get("status") == "working":
+            continue
+        now, ids = signature(pr, key), [s["id"] for s in t["scenes"]]
+
+        def value(v):
+            """2 = filmed by this model from the present text, 1 = only by this model, 0 = neither."""
+            if v.get("mode") != mode() or v.get("model", "kling") != model_of(pr) or scenes_of(pr, t["id"], v) != ids:
+                return 0
+            return 2 if now in (v.get("made_from"), v.get("accepted")) else 1
+        best = max(a.get("versions", []), key=lambda v: (value(v), made_at(v["file"])), default=None)
+        if best and value(best) > value(a):
+            bring_back(a, best)
+            bring_final(pr, t["id"])
+    film = pr["assets"].get("film", {})
+    if film.get("status") != "working" and film.get("made_from") != signature(pr, "film"):
+        match = next((v for v in film.get("versions", []) if v.get("made_from") == signature(pr, "film")), None)
+        if match:
+            bring_back(film, match)
 
 
 def versions(pr, key):
@@ -1906,7 +1993,8 @@ def versions(pr, key):
         made = hashlib.sha256(json.dumps([mode(), v["file"]]).encode()).hexdigest()[:16]  # as in signature() for "final"
         out.append({"file": v["file"], "at": made_at(v["file"]), "seconds": v.get("seconds") or seconds_of(v["file"]),
                     "scenes": shown and [shown[0], shown[-1]], "expires": v.get("expires"), "sharp": made in sharp,
-                    "quality": v.get("quality"), "again": bool(v.get("draft_id")), "current": v is a})
+                    "quality": v.get("quality"), "again": bool(v.get("draft_id")), "current": v is a,
+                    "shown": cut_of(pr, v["file"])["file"] or v["file"], "model": v.get("model", "kling") if kind == "draft" else None})
     return sorted(out, key=lambda v: v["at"])
 
 
@@ -1948,7 +2036,7 @@ def work(pr, key):
             before = finished(pr) if kind == "film" else None
             if kind in ("draft", "final", "film"):
                 put_aside(a)
-            for old in ("pending", "next_made_from", "next_seconds", "own", "draft_id", "expires", "service"):
+            for old in ("pending", "next_made_from", "next_seconds", "next_model", "own", "draft_id", "expires", "service"):
                 a.pop(old, None)
             a.update(dict({"made_from": made_from}, **extra), status="ready", file=name, mode=made_mode, error=None)
             if kind == "film":
@@ -1960,6 +2048,7 @@ def work(pr, key):
             if "pending" not in a:
                 a.pop("next_made_from", None)
                 a.pop("next_seconds", None)
+                a.pop("next_model", None)
     finally:
         with lock:
             save_state()
@@ -2102,6 +2191,11 @@ def start(pr, kind, ids):
         for s in (s for i in ids for s in take_by_id(pr, i)["scenes"]):
             if not s["prompt"].strip():
                 raise Problem("Write what happens in “%s” first." % s["title"])
+            if s["seconds"] > longest(pr):
+                raise Problem("“%s” is %d seconds long, and %s films at most %d at once. Make the scene shorter or choose another model."
+                              % (s["title"], s["seconds"], MODELS[model_of(pr)]["title"], longest(pr)))
+        if mode() == "real" and model_of(pr) != "kling" and not read_key("fal"):
+            raise Problem("%s needs a key from fal.ai. Add it in “API settings”." % MODELS[model_of(pr)]["title"])
         with lock:
             linked = cast(pr)
             seen = {k for i in ids for s in take_by_id(pr, i)["scenes"] for k in linked[s["id"]]["present"] if look(pr, k, s) is None}

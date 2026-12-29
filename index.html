@@ -52,6 +52,7 @@ button:disabled{opacity:.45;cursor:default}
 .angles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.angles span{position:relative;width:56px;height:56px}.angles img{width:100%;height:100%;object-fit:cover;border-radius:4px}.card .angles button{position:absolute;top:-6px;right:-6px;margin:0;padding:0;width:22px;height:22px;border-radius:50%;line-height:1}
 .who{min-width:0;contain:inline-size}.who .one{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:30px}.who .one label{margin:0;min-width:130px}.who .one select{font-size:14px;width:100%;flex:1 1 200px;max-width:100%;min-width:0}.who .one img{width:32px;height:42px;object-fit:cover;object-position:top;border-radius:4px}
 .opening{display:grid;grid-template-columns:90px 1fr;gap:12px;align-items:start;margin-bottom:12px}.opening[hidden]{display:none}.opening img{width:100%;border-radius:6px;display:block}
+#compareBox{width:min(900px,94vw)}.versus{display:grid;grid-template-columns:1fr 1fr;gap:16px}.versus>div{min-width:0}.versus video{width:100%;max-height:60vh;background:#000;border-radius:6px;display:block;margin-top:8px}
 .things label{display:inline-block;margin:0 16px 4px 0;color:var(--ink)}
 .wear{padding-bottom:12px}.wear label{margin-bottom:8px}.wear .new{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:start}.wear .new img{width:100%;border-radius:6px;display:block}.wear button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}.wear p{margin:0 0 8px}
 .saved{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.saved span{position:relative;width:64px}.wear .saved button{margin:0;padding:0;border-radius:6px;overflow:hidden;display:block}.wear .saved img{width:62px;height:84px;object-fit:cover;object-position:top;display:block}.wear .saved .x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;line-height:1}
@@ -124,6 +125,8 @@ dialog::backdrop{background:#0008}
         <label class="grow">Length<select id="length"></select></label>
         <label class="grow">Filming<select data-p="split"><option value="auto"></option><option value="manual"></option></select></label>
       </div>
+      <label>Video model<select data-p="model"></select></label>
+      <p class="note" id="modelNote"></p>
       <p class="note" id="splitNote"></p>
       <label>Shape<select data-p="aspect"><option value="9:16">Vertical 9:16</option><option value="16:9">Wide 16:9</option></select></label>
       <label id="openingPart">Start from the last picture of<select id="openingPick"></select></label>
@@ -138,7 +141,7 @@ dialog::backdrop{background:#0008}
   <nav class="clock" id="clock" aria-label="Scenes by length"></nav>
   <div class="total" id="total"></div>
   <div class="steps">
-    <button id="drafts"></button><button id="finals"></button><button id="join">Join the parts into one video</button>
+    <button id="drafts"></button><button id="finals"></button><button id="join">Join the parts into one video</button><button id="compare">Compare takes</button>
     <span class="note" id="locked">Generate the main character first.</span>
     <span class="note" id="unanswered"></span>
     <span class="note" id="undecided"></span>
@@ -207,8 +210,11 @@ dialog::backdrop{background:#0008}
     </div>
   </section>
 </main>
-<dialog id="payBox"><form method="dialog"><h2>Make it 1080p?</h2><p id="payText"></p>
+<dialog id="payBox"><form method="dialog"><h2 id="payTitle"></h2><p id="payText"></p>
   <div class="blockEnd"><button value="no" autofocus>Cancel</button><button value="yes" class="main" id="payYes"></button></div></form></dialog>
+<dialog id="compareBox"><form method="dialog"><h2>Compare takes</h2><p class="note">Turn the sound on in the one you want to hear.</p>
+  <div class="versus"><div><select aria-label="Left"></select><video controls playsinline></video></div><div><select aria-label="Right"></select><video controls playsinline muted></video></div></div>
+  <div class="blockEnd"><button type="button" class="main" id="playBoth">Play both from the start</button><button>Close</button></div></form></dialog>
 <dialog id="scriptBox"><form method="dialog">
   <h2>Add a scenario</h2>
   <p class="note">Paste the whole text or open a file. If it has headings such as “Scene 1 — Title” or “00–06 sec — Kitchen”, those become the scenes. <span id="scriptHow"></span></p>
@@ -279,7 +285,7 @@ function open(j) {
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes', 'opening']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes', 'opening', 'models', 'longest']) S[k] = j[k];
   if (!endTimer && !endSaving) { S.ending = j.ending; S.ending_text = j.ending_text; S.all_series = j.all_series; }
   if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
     && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
@@ -299,18 +305,26 @@ function save() {
 }
 function later() { clearTimeout(timer); timer = setTimeout(save, 500); paint(); }
 function show(e) { $('message').textContent = e.message || e; }
-// 1080p is the most expensive step, so it takes a second press.
-function agreed(ids) {
-  const seconds = takes().filter(t => ids.includes(t.id)).reduce((n, t) => n + t.seconds, 0);
-  $('payText').textContent = `${seconds} seconds of “${S.project.title || 'Untitled'}” in 1080p cost ${money(seconds * S.prices.final)}. Once ordered, it usually can't be stopped.`;
-  $('payYes').textContent = `Pay ${money(seconds * S.prices.final)}`;
+const model = id => S.models.find(m => m.id === (id || 'kling'));
+// What a take costs: its seconds, at least the model's shortest, and for some models the pictures.
+function price(kind, ts) {
+  const m = model(S.project.model);
+  return ts.reduce((n, t) => n + (kind === 'final' ? t.seconds * S.prices.final
+    : Math.max(m.shortest, t.seconds) * m.draft + Math.max(0, (S.pictures[t.id]?.used || 0) - (m.free ?? 99)) * (m.extra || 0)), 0);
+}
+// 1080p and other expensive orders take a second press.
+function agreed(kind, ids) {
+  const list = takes().filter(t => ids.includes(t.id)), seconds = list.reduce((n, t) => n + t.seconds, 0), m = model(S.project.model), cost = money(price(kind, list));
+  $('payTitle').textContent = kind === 'final' ? 'Make it 1080p?' : `Film with ${m.title}?`;
+  $('payText').textContent = `${seconds} seconds of “${S.project.title || 'Untitled'}” ${kind === 'final' ? 'in 1080p' : `with ${m.title}`} cost ${cost}. Once ordered, it usually can't be stopped.`;
+  $('payYes').textContent = `Pay ${cost}`;
   $('payBox').returnValue = '';
   $('payBox').showModal();
   return new Promise(done => { $('payBox').onclose = () => done($('payBox').returnValue === 'yes'); });
 }
 async function make(kind, ids) {
   $('message').textContent = '';
-  if (kind === 'final' && S.mode === 'real' && !await agreed(ids)) return;
+  if (S.mode === 'real' && (kind === 'final' || (kind === 'draft' && price(kind, takes().filter(t => ids.includes(t.id))) > 5)) && !await agreed(kind, ids)) return;
   if (timer) save();
   if (linesTimer) saveLines();
   if (postTimer) savePost();
@@ -382,7 +396,7 @@ function buildScenes() {
       const i = all.indexOf(s);
       const bind = (e, prop, read) => { e.dataset.field = prop + s.id; e.oninput = () => { s[prop] = read(e); later(); }; return e; };
       const len = el('select');
-      for (let k = 3; k <= S.longest; k++) len.append(el('option', {value: k, textContent: k + ' seconds', selected: k === s.seconds}));
+      for (let k = 3; k <= S.longest_scene; k++) len.append(el('option', {value: k, textContent: k + ' seconds', selected: k === s.seconds}));
       const move = d => { [all[i], all[i + d]] = [all[i + d], all[i]]; buildScenes(); later(); };
       return el('div', {className: 'scene', id: 'scene-' + s.id},
         el('div', {className: 'row'},
@@ -413,7 +427,13 @@ function paint() {
     return a;
   }));
   if (layout !== shapeOf()) buildScenes();
-  $('mode').textContent = S.mode === 'real' ? `Real video, billed by ${S.service === 'kling' ? 'Kling' : 'fal.ai'}` : 'Practice mode: test clips, no cost';
+  $('mode').textContent = S.mode === 'real' ? `Real video, billed by ${S.service === 'kling' && p.model === 'kling' ? 'Kling' : 'fal.ai'}` : 'Practice mode: test clips, no cost';
+  const film = model(p.model), models = JSON.stringify(S.models);
+  if ($('modelNote').dataset.now !== models) {
+    $('modelNote').dataset.now = models;
+    document.querySelector('[data-p=model]').replaceChildren(...S.models.map(m => el('option', {value: m.id, disabled: !m.ready, textContent: `${m.title}, up to ${m.longest} seconds at once, ${money(m.draft * 45).replace('about ', '')} for 45 seconds${m.ready ? '' : ' (needs a fal.ai key)'}`})));
+  }
+  $('modelNote').textContent = film.sharp ? 'Drafts are 480p, and a good one can be made 1080p.' : `Films at ${film.size} right away. There is no 1080p step.${film.extra ? ` The first ${film.free} pictures of a part are free, others cost ${money(film.extra).replace('about ', '')} each.` : ''} What other models filmed stays, and comes back when you choose them again.`;
   document.querySelectorAll('[data-p]').forEach(e => { if (e !== document.activeElement) e.value = p[e.dataset.p]; });
   const hero = asset('character'), heroReady = hero.file && (hero.own || hero.mode === S.mode) && !working('character');
   fill($('hero'), ['character'], 'No character yet');
@@ -443,7 +463,7 @@ function paint() {
   // People in a part whose outfit picture is being made or not approved yet.
   const waiting = t => ['lead', ...new Set(t.scenes.flatMap(s => S.cast[s.id]?.people || []))].filter(k => S.wardrobe[k]?.undecided);
   $('undecided').textContent = list.some(t => waiting(t).length) ? 'Look at the new outfit under “Clothes in this video” first: use it or remove it.' : '';
-  const cost = (kind, ts) => money(ts.reduce((n, t) => n + t.seconds, 0) * S.prices[kind]);
+  const cost = (kind, ts) => money(price(kind, ts)), tooLong = t => t.scenes.find(s => s.seconds > S.longest);
   const busy = t => working('draft:' + t.id) || working('final:' + t.id);
   const has = k => asset(k).file && asset(k).mode === S.mode;
   const one = list.length === 1;
@@ -454,12 +474,17 @@ function paint() {
     const shown = asset(usable(q) ? q : d), link = $('g-' + t.id);
     link.hidden = busy(t) || !shown.file || shown.mode !== S.mode;
     if (!link.hidden) { link.href = '/media/' + shown.file; link.download = (p.title || 'video') + (one ? '' : ` part ${n + 1}`) + '.mp4'; }
-    $('d-' + t.id).hidden = $('q-' + t.id).hidden = one; // the buttons above do the same
+    $('d-' + t.id).hidden = one; // the buttons above do the same
+    const by = asset(d).model || 'kling';
+    $('q-' + t.id).hidden = one || (has(d) ? by !== 'kling' : !film.sharp);
     $('d-' + t.id).textContent = `${has(d) ? 'Film this part again' : 'Film this part'} (${cost('draft', [t])})`;
-    $('d-' + t.id).disabled = busy(t) || !heroReady || waiting(t).length > 0;
+    $('d-' + t.id).disabled = busy(t) || !heroReady || waiting(t).length > 0 || !!tooLong(t);
     $('q-' + t.id).textContent = `Make 1080p (${cost('final', [t])})`;
     $('q-' + t.id).disabled = busy(t) || !has(d) || usable(q) || tooLate(asset(d));
-    $('n-' + t.id).textContent = busy(t) ? '' : has(d) && !usable(d) ? 'This was filmed before your last change.' : usable(q) ? 'Showing 1080p.' : has(d) ? 'Showing the 480p draft.' : '';
+    $('n-' + t.id).textContent = busy(t) ? '' : has(d) && !usable(d) ? 'This was filmed before your last change.' : usable(q) ? 'Showing 1080p.' : has(d) ? `Showing the ${model(by).size} ${model(by).sharp ? 'draft' : 'take'} from ${model(by).title}.` : '';
+    if (!busy(t) && has(d) && !usable(d) && by !== p.model) $('n-' + t.id).textContent = `This was filmed with ${model(by).title}. ${film.title} has not filmed this part yet.`;
+    if (tooLong(t)) $('n-' + t.id).textContent = `“${tooLong(t).title}” is ${tooLong(t).seconds} seconds long, and ${film.title} films at most ${S.longest} at once. Make the scene shorter or choose another model.`;
+    $('n-' + t.id).className = tooLong(t) ? 'err' : 'note';
     const cut = asset(d).cut || {start: 0, sound: 0}, cutting = cutBusy === t.id;
     $('c-' + t.id).hidden = busy(t) || !has(d);
     if ($('ca-' + t.id) !== document.activeElement) $('ca-' + t.id).value = +cut.start.toFixed(2);
@@ -486,7 +511,7 @@ function paint() {
   auto.textContent = p.length > S.longest || dressing ? 'Split for best quality' : 'One continuous take';
   manual.textContent = 'I choose the parts';
   $('splitNote').textContent = p.split === 'manual' ? 'Tick “Start a new part here” on the scenes that should begin a part.'
-    : p.length > S.longest ? `The model films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.${dressing ? ' It also starts a new part where somebody changes clothes.' : ''}`
+    : p.length > S.longest ? `${film.title} films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.${dressing ? ' It also starts a new part where somebody changes clothes.' : ''}`
     : dressing ? 'A new part starts where somebody changes clothes, so that the model gets only one picture of each person. The price does not change, because it is per second.' : '';
   const off = total !== p.length, text = !total ? 'Add a scene to start.'
     : one ? `${total} seconds, filmed in one continuous take.` : `${total} seconds, filmed in ${list.length} parts and then joined.`;
@@ -499,14 +524,16 @@ function paint() {
   const needQ = list.filter(t => usable('draft:' + t.id) && !usable('final:' + t.id) && !busy(t) && !tooLate(asset('draft:' + t.id)));
   const everyPart = list.length === 2 ? 'both' : `all ${list.length}`;
   const again = one && !needD.length && !busy(list[0]);
-  $('drafts').textContent = one ? `${again ? 'Film a new draft' : 'Film a draft'} (${cost('draft', list)})`
-    : !needD.length ? 'All parts filmed as drafts'
-    : `Film ${needD.length === list.length ? everyPart : `${needD.length} of ${list.length}`} parts as drafts (${cost('draft', needD)})`;
-  $('drafts').disabled = !(needD.length || again) || !heroReady || (again ? list : needD).some(t => waiting(t).length);
+  $('drafts').textContent = one ? `${film.sharp ? again ? 'Film a new draft' : 'Film a draft' : again ? 'Film it again' : 'Film it'} (${cost('draft', list)})`
+    : !needD.length ? 'All parts filmed'
+    : `Film ${needD.length === list.length ? everyPart : `${needD.length} of ${list.length}`} parts${film.sharp ? ' as drafts' : ''} (${cost('draft', needD)})`;
+  $('drafts').disabled = !(needD.length || again) || !heroReady || (again ? list : needD).some(t => waiting(t).length || tooLong(t));
   $('drafts').onclick = () => make('draft', (again ? list : needD).map(t => t.id));
   $('finals').textContent = !needQ.length ? 'Make 1080p' : one ? `Make it 1080p (${cost('final', needQ)})`
     : `Make ${needQ.length === list.length ? everyPart : `${needQ.length} of ${list.length}`} parts 1080p (${cost('final', needQ)})`;
   $('finals').disabled = !needQ.length;
+  $('finals').hidden = !film.sharp && !needQ.length;
+  $('compare').hidden = clips().length < 2;
   $('finals').onclick = () => make('final', needQ.map(t => t.id));
   $('join').hidden = one;
   const joinable = list.length && list.every(t => has('draft:' + t.id) && !busy(t));
@@ -535,6 +562,10 @@ const clock = ms => new Date(ms).toLocaleString([], {...(new Date(ms).toDateStri
 // Until when the service still turns a draft into 1080p.
 const tooLate = v => !v.again || (v.expires && v.expires < Date.now());
 function sharpNote(v) {
+  if (v.model && v.model !== 'kling') return `${model(v.model).title}, ${model(v.model).size}`;
+  return `${v.model ? 'Kling 4.5. ' : ''}${sharpKling(v)}`;
+}
+function sharpKling(v) {
   return v.sharp ? '1080p made' : tooLate(v) ? 'Too late for 1080p' : v.expires ? `1080p possible until ${clock(v.expires)}` : '1080p possible';
 }
 function paintVersions(box, key, busy) {
@@ -551,6 +582,25 @@ function paintVersions(box, key, busy) {
       return b;
     }));
 }
+// Two takes or films of this video side by side, such as the same part from two models.
+function clips() {
+  return Object.entries(S.assets).filter(([k]) => k === 'film' || k.startsWith('draft:')).flatMap(([k, a]) => (a.versions || []).map(v => ({file: v.shown || v.file, at: v.at,
+    label: [k === 'film' ? 'Joined film' : model(v.model).title, k === 'film' ? '' : !v.scenes.length ? 'earlier script' : v.scenes[0] === v.scenes[1] ? `scene ${v.scenes[0]}` : `scenes ${v.scenes[0]}–${v.scenes[1]}`,
+      `${Math.round(v.seconds)} s`, clock(v.at)].filter(Boolean).join(', '), model: v.model, key: k}))).sort((a, b) => b.at - a.at);
+}
+$('compare').onclick = () => {
+  const list = clips(), sides = [...$('compareBox').querySelectorAll('.versus>div')], other = list.find(v => v.key === list[0].key && v.model !== list[0].model) || list[1];
+  sides.forEach((side, n) => {
+    const [pick, video] = side.children;
+    pick.replaceChildren(...list.map(v => el('option', {value: v.file, textContent: v.label})));
+    pick.onchange = () => { video.src = '/media/' + pick.value; };
+    pick.value = [other, list[0]][n].file;
+    pick.onchange();
+  });
+  $('compareBox').showModal();
+};
+$('playBoth').onclick = () => { for (const v of $('compareBox').querySelectorAll('video')) { v.currentTime = 0; v.play(); } };
+$('compareBox').onclose = () => { for (const v of $('compareBox').querySelectorAll('video')) { v.pause(); v.removeAttribute('src'); v.load(); } };
 async function pickVersion(key, file) {
   $('message').textContent = '';
   if (timer) save();

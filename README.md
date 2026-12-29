@@ -34,8 +34,23 @@ split for you into as few parts as possible, of similar length, cut where neighb
 common, then joined with ffmpeg. Clothes stay the same, but objects can
 differ between parts, so describe them the same way in each part.
 
-Prices in December 2026 are the same on both: drafts $0.066 per second, 1080p $0.246 per second.
+Prices of Kling in December 2026 are the same on both services: drafts $0.066 per second, 1080p $0.246 per second.
 45 seconds is about $2.97 as a draft and $11.07 more in 1080p.
+
+## Other video models
+
+"Video model" under "About the video" chooses who films. Characters and outfits are still made by the same picture models as before, and the
+scenes, places and outfits stay as they are. All but Kling need a key from fal.ai. Prices are from December 2026:
+
+| Model | Longest take | Size | Price per second |
+|---|---|---|---|
+| Kling 4.5 Preview | 45 s | 480p draft, then 1080p | $0.066, then $0.246 |
+| MiniMax H3 | 15 s | 768p | $0.06, and $0.08 for each picture after the fifth |
+| Wan 3.0 | 30 s | 720p | $0.10 |
+| Seedance 2.5 | 30 s | 480p | about $0.22 |
+
+A model with shorter takes films a video in more parts. What each model filmed is kept and comes back when you choose that model again.
+"Compare takes" plays two of them side by side. Orders above $5 are confirmed first. A scene can't be longer than the longest take.
 
 ## Versions
 
