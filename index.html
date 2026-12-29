@@ -53,7 +53,7 @@ button:disabled{opacity:.45;cursor:default}
 .who{min-width:0;contain:inline-size}.who .one{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:30px}.who .one label{margin:0;min-width:130px}.who .one select{font-size:14px;width:100%;flex:1 1 200px;max-width:100%;min-width:0}.who .one img{width:32px;height:42px;object-fit:cover;object-position:top;border-radius:4px}
 .opening{display:grid;grid-template-columns:90px 1fr;gap:12px;align-items:start;margin-bottom:12px}.opening[hidden]{display:none}.opening img{width:100%;border-radius:6px;display:block}
 #clipBox{width:min(820px,94vw)}.clipGrid{display:grid;grid-template-columns:240px 1fr;gap:20px;align-items:start}.clipGrid>div{min-width:0}.clipGrid video{width:100%;max-height:60vh;background:#000;border-radius:6px}@media(max-width:600px){.clipGrid{grid-template-columns:1fr}}
-.clip{border:1px solid var(--go);border-radius:8px;padding:12px;margin-bottom:12px}.clip p{margin:0 0 8px}.clip button{padding:5px 10px;font-size:14px;margin:0 4px 0 0}
+.existing .toFilm{display:none}.clip{border:1px solid var(--go);border-radius:8px;padding:12px;margin-bottom:12px}.clip p{margin:0 0 8px}.clip button{padding:5px 10px;font-size:14px;margin:0 4px 0 0}
 #compareBox{width:min(900px,94vw)}.versus{display:grid;grid-template-columns:1fr 1fr;gap:16px}.versus>div{min-width:0}.versus video{width:100%;max-height:60vh;background:#000;border-radius:6px;display:block;margin-top:8px}
 .things label{display:inline-block;margin:0 16px 4px 0;color:var(--ink)}
 .wear{padding-bottom:12px}.wear label{margin-bottom:8px}.wear .new{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:start}.wear .new img{width:100%;border-radius:6px;display:block}.wear button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}.wear p{margin:0 0 8px}
@@ -223,8 +223,10 @@ dialog::backdrop{background:#0008}
   <div class="clipGrid"><video id="clipVideo" controls playsinline></video><div>
     <label>Scene<select id="clipPick"></select></label>
     <div class="row"><label class="grow">Starts at, in seconds<input type="number" id="clipFrom" min="0" step="0.1"></label><label class="grow">Length, in seconds<input type="number" id="clipLong" min="3" max="45" step="1"></label></div>
+    <label>Sound<select id="clipSound"><option value="own">Its own sound (free)</option><option value="told" id="clipTold"></option></select></label>
+    <label id="clipSayPart">What is said over it, with the name of the person who says it<textarea id="clipSay" rows="3"></textarea></label>
     <p><button type="button" id="clipTry">Play this piece</button> <button type="button" id="clipHere">Start at the moment shown (<span id="clipNow">0.0</span>)</button></p>
-    <p class="note">The piece keeps its own picture and sound. A voiceover in your new text is not added. Filming the other scenes costs the same as before for each second.</p>
+    <p class="note" id="clipNote"></p>
     <p class="err" id="clipErr" role="alert"></p></div></div>
   <div class="blockEnd"><button>Cancel</button><button type="button" class="main" id="clipUse">Use this piece (free)</button></div></form></dialog>
 <dialog id="scriptBox"><form method="dialog">
@@ -259,6 +261,12 @@ function roots() {
     if (s.clip) continue;
     if (before.has(s.with)) out[s.id] = out[s.with] || s.with;
     before.add(s.id);
+  }
+  let last;
+  const groups = new Set(Object.values(out));
+  for (const s of S.project.scenes) {
+    if (told(s) && (out[last] || groups.has(last))) out[s.id] = out[last] || last;
+    else if (!s.clip) last = s.id;
   }
   return out;
 }
@@ -385,8 +393,10 @@ function fill(box, keys, empty) {
   box.replaceChildren(src.endsWith('mp4') ? el('video', {src, controls: true, playsInline: true, preload: 'metadata'}) : el('img', {src, alt: ''}));
 }
 
-const shapeOf = () => JSON.stringify([S.project.split, takes().map(t => t.scenes.map(s => [s.id, s.clip]))]);
-const clipped = t => !!t.scenes[0].clip;
+const shapeOf = () => JSON.stringify([S.project.split, takes().map(t => t.scenes.map(s => [s.id, s.clip && [s.clip.file, s.clip.start, told(s)]])), S.project.scenes.map(s => s.id)]);
+// Existing film with its own sound needs no filming. When somebody tells about it instead, the telling is filmed with the scene before.
+const onlyShown = s => !!s.clip && s.clip.say == null, told = s => !!s.clip && s.clip.say != null;
+const clipped = t => onlyShown(t.scenes[0]);
 // Where a filmed part starts. The model often opens with the reference pictures.
 function cutField(id) {
   const at = el('input', {type: 'number', min: 0, max: 8, step: .1, id: 'ca-' + id, onchange: () => cutStart(id, +at.value)});
@@ -423,29 +433,40 @@ function buildScenes() {
   const at = document.activeElement, spot = at?.dataset?.field, from = at?.selectionStart, to = at?.selectionEnd;
   const all = S.project.scenes;
   layout = shapeOf();
-  $('scenes').replaceChildren(...takes().map((t, n) => el('article', {className: 'take'},
-    el('div', {}, el('h2', {id: 'h-' + t.id}), el('div', {id: 'f-' + t.id}),
+  // In the order of the story. A take whose scenes have others between them comes up again, with a link to where it is filmed.
+  const list = takes(), runs = [];
+  for (const s of all) {
+    const t = list.find(t => t.scenes.includes(s));
+    if (runs.at(-1)?.t === t) runs.at(-1).scenes.push(s);
+    else runs.push({t, scenes: [s], again: runs.some(r => r.t === t)});
+  }
+  $('scenes').replaceChildren(...runs.map(({t, scenes, again}) => el('article', {className: 'take'},
+    again ? el('div', {}, el('h2', {textContent: `Part ${list.indexOf(t) + 1} of ${list.length}, continued`}),
+      el('p', {className: 'note'}, `Filmed in one take with scene ${all.indexOf(t.scenes[0]) + 1}, and shown here in the finished video. `),
+      el('button', {textContent: `Go to part ${list.indexOf(t) + 1}`, onclick: () => $('h-' + t.id).scrollIntoView({behavior: 'smooth', block: 'center'})}))
+    : el('div', {}, el('h2', {id: 'h-' + t.id}), el('div', {id: 'f-' + t.id}),
       el('a', {id: 'g-' + t.id, className: 'button', textContent: 'Download', hidden: true}),
       el('button', {id: 'd-' + t.id, onclick: () => make('draft', [t.id])}),
       el('button', {id: 'q-' + t.id, onclick: () => make('final', [t.id])}),
       el('div', {className: 'note', id: 'n-' + t.id}), cutField(t.id), el('div', {className: 'note', id: 'r-' + t.id}), el('div', {className: 'versions', id: 'v-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id})),
-    el('div', {}, ...t.scenes.map(s => {
+    el('div', {}, ...scenes.map(s => {
       const i = all.indexOf(s);
       const bind = (e, prop, read) => { e.dataset.field = prop + s.id; e.oninput = () => { s[prop] = read(e); later(); }; return e; };
       const len = el('select');
       for (let k = 3; k <= S.longest_scene; k++) len.append(el('option', {value: k, textContent: k + ' seconds', selected: k === s.seconds}));
       const move = d => { [all[i], all[i + d]] = [all[i + d], all[i]]; buildScenes(); later(); };
-      return el('div', {className: 'scene', id: 'scene-' + s.id},
+      return el('div', {className: 'scene' + (s.clip ? ' existing' : ''), id: 'scene-' + s.id},
         el('div', {className: 'row'},
           el('label', {className: 'grow'}, `Scene ${i + 1}`, bind(el('input', {value: s.title}), 'title', e => e.value)),
           el('label', {}, 'Length', bind(len, 'seconds', e => +e.value))),
-        ...(s.clip ? [el('div', {className: 'clip'}, el('p', {}, `This scene shows film from “${s.clip.from}”, from second ${s.clip.start}, with its own sound. It costs nothing, and the text below is not filmed.`),
-          el('button', {textContent: 'Choose another moment', onclick: () => pickFootage(s)}), el('button', {textContent: 'Film this scene instead', onclick: () => useClip(s, null).catch(show)}))] : []),
-        el('label', {}, 'What happens, what is said, how the camera moves', bind(el('textarea', {value: s.prompt, rows: 4}), 'prompt', e => e.value)),
-        el('div', {className: 'row'}, el('label', {className: 'grow', id: 'pl-' + s.id}, 'Place', bind(el('select'), 'place', e => e.value)),
+        ...(s.clip ? [el('div', {className: 'clip'}, el('p', {}, `This scene shows film from “${s.clip.from}”, from second ${s.clip.start}, ` + (told(s) ? 'without its own sound. Somebody tells about it instead. That is filmed in the same take as the scene before, and only the sound of it is used here.' : 'with its own sound. It costs nothing.')),
+          ...(told(s) ? [el('label', {}, 'What is said over it, with the name of the person who says it', (() => { const e = el('textarea', {value: s.clip.say, rows: 3, oninput: () => { s.clip.say = e.value; later(); }}); e.dataset.field = 'say' + s.id; return e; })())] : []),
+          el('button', {textContent: 'Choose another moment or sound', onclick: () => pickFootage(s)}), el('button', {textContent: 'Film this scene instead', onclick: () => useClip(s, null).catch(show)}))] : []),
+        el('label', {className: 'toFilm'}, 'What happens, what is said, how the camera moves', bind(el('textarea', {value: s.prompt, rows: 4}), 'prompt', e => e.value)),
+        el('div', {className: 'row toFilm'}, el('label', {className: 'grow', id: 'pl-' + s.id}, 'Place', bind(el('select'), 'place', e => e.value)),
           el('span', {className: 'note grow', id: 'pp-' + s.id})),
-        el('fieldset', {className: 'things who', id: 'wh-' + s.id}),
-        el('fieldset', {className: 'things', id: 'th-' + s.id}),
+        el('fieldset', {className: 'things who toFilm', id: 'wh-' + s.id}),
+        el('fieldset', {className: 'things toFilm', id: 'th-' + s.id}),
         ...(s.clip || !all.slice(0, i).some(x => !x.clip) ? [] : [el('label', {}, 'Film in one take with', withField(s, i))]),
         ...(i && S.project.split === 'manual' && !roots()[s.id] ? [el('label', {}, bind(el('input', {type: 'checkbox', checked: s.cut}), 'cut', e => e.checked), 'Start a new part here')] : []),
         el('div', {className: 'row'},
@@ -507,12 +528,12 @@ function paint() {
   const cost = (kind, ts) => money(price(kind, ts)), tooLong = t => !clipped(t) && t.scenes.find(s => s.seconds > S.longest);
   const busy = t => working('draft:' + t.id) || working('final:' + t.id);
   const has = k => asset(k).file && asset(k).mode === S.mode;
-  const one = list.length === 1;
+  const one = list.length === 1 && !p.scenes.some(told);
   list.forEach((t, n) => {
     const d = 'draft:' + t.id, q = 'final:' + t.id;
     $('h-' + t.id).textContent = one ? `Your video, ${t.seconds} seconds` : `Part ${n + 1} of ${list.length}, ${t.seconds} seconds`;
     const numbers = t.scenes.map(s => p.scenes.indexOf(s) + 1), apart = numbers.some((x, i) => i && x !== numbers[i - 1] + 1);
-    if (apart) $('h-' + t.id).textContent += `. Scenes ${listed(numbers)} in one take, shown in the order of the story`;
+    if (apart) $('h-' + t.id).textContent += `. Scenes ${listed(numbers)} are filmed in one take`;
     fill($('f-' + t.id), usable(q) || working(q) ? [q, d] : [d], heroReady ? 'Not filmed yet' : 'Needs the main character first');
     const shown = asset(usable(q) ? q : d), link = $('g-' + t.id);
     link.hidden = busy(t) || !shown.file || shown.mode !== S.mode;
@@ -547,7 +568,7 @@ function paint() {
     $('e-' + t.id).textContent = asset(q).error || asset(d).error || '';
   });
   const total = sum(), all = p.scenes;
-  const free = all.reduce((n, s) => n + (s.clip ? s.seconds : 0), 0), filmed = all.filter(s => !s.clip).length;
+  const shownOnly = all.reduce((n, s) => n + (onlyShown(s) ? s.seconds : 0), 0), free = all.reduce((n, s) => n + (s.clip ? s.seconds : 0), 0), filmed = all.filter(s => !s.clip).length;
   const long = total > S.longest, lengths = [...new Set([15, 30, 45, 60, 90, 120, p.length])].sort((a, b) => a - b);
   if ($('length') !== document.activeElement || $('length').options.length !== lengths.length)
     $('length').replaceChildren(...lengths.map(n => el('option', {value: n, textContent: `${n} seconds`, selected: n === p.length})));
@@ -556,10 +577,10 @@ function paint() {
   auto.textContent = p.length > S.longest || dressing ? 'Split for best quality' : 'One continuous take';
   manual.textContent = 'I choose the parts';
   $('splitNote').textContent = p.split === 'manual' ? 'Tick “Start a new part here” on the scenes that should begin a part.'
-    : p.length - free > S.longest ? `${film.title} films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.${dressing ? ' It also starts a new part where somebody changes clothes.' : ''}`
+    : p.length - shownOnly > S.longest ? `${film.title} films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.${dressing ? ' It also starts a new part where somebody changes clothes.' : ''}`
     : dressing ? 'A new part starts where somebody changes clothes, so that the model gets only one picture of each person. The price does not change, because it is per second.' : '';
   const off = total !== p.length, text = !total ? 'Add a scene to start.'
-    : one ? `${total} seconds, filmed in one continuous take.` : `${total} seconds, filmed in ${list.length} parts and then joined.`;
+    : one ? `${total} seconds, filmed in one continuous take.` : `${total} seconds, filmed in ${list.length === 1 ? 'one take' : list.length + ' parts'} and then joined.`;
   $('total').replaceChildren(text, ...(total && off ? [` You chose ${p.length} seconds. `,
     el('button', {textContent: `Fit the scenes to ${p.length} seconds`, disabled: p.length - free < 3 * filmed || p.length - free > S.longest * filmed, onclick: fit})] : []));
   $('total').className = 'total' + (total && off ? ' off' : '');
@@ -567,7 +588,7 @@ function paint() {
 
   const needD = list.filter(t => !usable('draft:' + t.id) && !busy(t) && !clipped(t)), toFilm = list.filter(t => !clipped(t)).length;
   const needQ = list.filter(t => usable('draft:' + t.id) && !usable('final:' + t.id) && !busy(t) && !tooLate(asset('draft:' + t.id)));
-  const everyPart = list.length === 2 ? 'both' : `all ${list.length}`;
+  const everyPart = list.length === 1 ? 'the' : list.length === 2 ? 'both' : `all ${list.length}`;
   const again = one && !clipped(list[0]) && !needD.length && !busy(list[0]);
   $('drafts').textContent = one ? `${film.sharp ? again ? 'Film a new draft' : 'Film a draft' : again ? 'Film it again' : 'Film it'} (${cost('draft', list)})`
     : !needD.length ? 'All parts filmed'
@@ -667,7 +688,7 @@ async function pickFootage(s) {
   let first = list.reduce((a, v, n) => score(v) > score(list[a]) ? n : a, 0);
   if (s.clip) first = Math.max(0, list.findLastIndex(v => v.file === s.clip.file && v.text && v.start <= s.clip.start + .5));
   pick.replaceChildren(...[...new Set(list.map(v => v.video))].map(title => el('optgroup', {label: title || 'Untitled'}, ...list.flatMap((v, n) => v.video === title ? [el('option', {value: n, textContent: `${v.label} (${v.seconds} s)`})] : []))));
-  const load = () => { const v = list[pick.value]; if (video.getAttribute('src') !== '/media/' + v.file) video.src = '/media/' + v.file; from.value = v.start; long.value = v.seconds; seek(); };
+  const load = () => { const v = list[pick.value]; if (video.getAttribute('src') !== '/media/' + v.file) video.src = '/media/' + v.file; from.value = v.start; long.value = v.text ? v.seconds : Math.min(v.seconds, s.seconds); painted(); seek(); };
   const seek = () => { stop = null; video.pause(); if (video.readyState) video.currentTime = +from.value; else video.onloadedmetadata = () => { video.currentTime = +from.value; }; };
   let stop = null;
   pick.onchange = load;
@@ -675,16 +696,34 @@ async function pickFootage(s) {
   video.ontimeupdate = () => { $('clipNow').textContent = video.currentTime.toFixed(1); if (stop != null && video.currentTime >= stop) { stop = null; video.pause(); } };
   $('clipHere').onclick = () => { from.value = video.currentTime.toFixed(1); };
   $('clipTry').onclick = () => { video.currentTime = +from.value; stop = +from.value + +long.value; video.play(); };
+  // The words of the scene are offered as what is told.
+  const lines = s.prompt.split('\n').filter(x => /["“].+["”]/.test(x)).map(x => x.replace(/,?\s*\(?(voice[ -]?over|v\.?o\.?)\)?\s*(?=:)/i, '')).join('\n');
+  const canTell = S.project.scenes.some(x => !x.clip && x !== s);
+  const sound = $('clipSound'), painted = () => {
+    const tells = sound.value === 'told';
+    $('clipTold').textContent = `Somebody tells about it (${money(Math.max(3, +long.value) * model(S.project.model).draft)})`;
+    $('clipTold').disabled = !canTell;
+    $('clipSayPart').hidden = !tells;
+    video.muted = tells;
+    $('clipNote').textContent = tells ? 'The film is shown without its own sound. The person says these words in the same take as the scene before, so voice and room match, and you hear them over the film. Choose a moment where nobody talks. About 14 words fit into 6 seconds.'
+      : 'The piece keeps its own picture and sound. Words from your text are not added.';
+    $('clipUse').textContent = tells ? 'Use this piece' : 'Use this piece (free)';
+  };
+  $('clipSay').value = s.clip?.say ?? lines;
+  sound.value = told(s) || (!s.clip && lines && canTell && /voice[ -]?over|\bv\.?o\b/i.test(s.prompt)) ? 'told' : 'own';
+  sound.onchange = long.oninput = painted;
+  painted();
   $('clipUse').disabled = $('clipTry').disabled = $('clipHere').disabled = !list.length;
   $('clipUse').onclick = async () => {
     const v = list[pick.value];
-    $('clipErr').textContent = '';
-    try { await useClip(s, {file: v.file, start: +from.value, from: v.video}, +long.value); box.close(); } catch (e) { $('clipErr').textContent = e.message; }
+    $('clipErr').textContent = sound.value === 'told' && !$('clipSay').value.trim() ? 'Write what is said over it.' : '';
+    if ($('clipErr').textContent) return;
+    try { await useClip(s, {file: v.file, start: +from.value, from: v.video, ...(sound.value === 'told' ? {say: $('clipSay').value} : {})}, +long.value); box.close(); } catch (e) { $('clipErr').textContent = e.message; }
   };
   box.onclose = () => { video.pause(); video.removeAttribute('src'); video.load(); };
   if (list.length) {
     pick.value = first; load();
-    if (s.clip) { from.value = s.clip.start; long.value = s.seconds; seek(); }
+    if (s.clip) { from.value = s.clip.start; long.value = s.seconds; painted(); seek(); }
   }
   box.showModal();
 }
