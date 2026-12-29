@@ -142,7 +142,7 @@ def new_project(source=None, copy=True, series=None):
     if source:
         pr.update({k: json.loads(json.dumps(source[k])) for k in ("lead", "lead_names", "lead_text") if k in source})
         if copy:
-            pr.update({k: json.loads(json.dumps(source[k])) for k in ("cover", "found", "not_people", "ending", "outfits") if k in source})
+            pr.update({k: json.loads(json.dumps(source[k])) for k in ("cover", "found", "not_people", "ending", "outfits", "opening") if k in source})
     settle(pr)
     state["projects"].append(pr)
     return pr
@@ -606,6 +606,40 @@ def use_outfit_picture(pr, who, raw):
         save_state()
 
 
+def set_opening(pr, source, back):
+    """This video goes on from the last picture of another one. back = how many seconds before its end that picture is."""
+    with lock:
+        film = finished(source)
+        if source is pr or not film:
+            raise Problem("Choose a finished video.")
+    back = number(back, 0, max(0, seconds_of(film["file"]) - 1))
+    name = "opening-%s-%d.jpg" % (pr["id"], time.time() * 1000)
+    still(film["file"], seconds_of(film["file"]) - back, MEDIA / name)
+    with lock:
+        first = pr.get("opening", {}).get("from") != source["id"]
+        pr["opening"] = {"from": source["id"], "back": back, "file": name}
+        if first:
+            keep_clothes(pr, source)
+        save_state()
+
+
+def keep_clothes(pr, source):
+    """Dresses everybody as in the last scene of the other video, unless this video says already what they wear."""
+    clothes, last = dict(pr["project"]["clothes"]), source["project"]["scenes"][-1]
+    for who in cast(source)[last["id"]]["present"]:
+        person, wears = source.get("lead") if who == "lead" else who, look(source, who, last)
+        here = "lead" if person == pr.get("lead") else person  # somebody can lead one video and be a guest in the other
+        if not here or here in clothes or wears == "avatar" or avatar(pr, here) != avatar(source, who):
+            continue
+        outfit = wears or (source["outfits"][who] if worn(source, who) else None)
+        text = library()["assets"][wears]["about"] if wears else source["project"]["clothes"].get(who)
+        if text:
+            clothes[here] = text
+            if outfit:
+                pr.setdefault("outfits", {})[here] = outfit
+    set_project(pr, dict(pr["project"], clothes=clothes))
+
+
 def add_to_library(pr, kind, name="", about=""):
     if len(library()["assets"]) >= 1000:
         raise Problem("The library is full.")
@@ -733,6 +767,8 @@ def wanted_pictures(pr, t):
     items, linked, keys = library()["assets"], cast(pr), []
     # The services want a picture, so a take without anybody and anything known still gets the main character.
     pictures = [("lead", x, picture_of(pr, "lead", x)) for x in looks(pr, t, "lead")]
+    if pr.get("opening") and t["scenes"][0] is pr["project"]["scenes"][0]:
+        pictures.append(("opening", None, pr["opening"]["file"]))
     for s in t["scenes"]:
         here = linked[s["id"]]
         pictures += [(k, look(pr, k, s), picture_of(pr, k, look(pr, k, s))) for k in here["people"]]
@@ -745,7 +781,7 @@ def wanted_pictures(pr, t):
             once.setdefault((key, file), (key, wears, file))
     pictures = list(once.values())
     pictures = pictures or [("lead", None, picture_of(pr, "lead", None))]
-    keys = list(dict.fromkeys(k for k, _, _ in pictures if k != "lead"))
+    keys = list(dict.fromkeys(k for k, _, _ in pictures if k in items))
     for n in range(MOST_ANGLES - 1):
         pictures += [(key, None, items[key]["more"][n]) for key in keys if len(items[key].get("more", [])) > n]
     return pictures
@@ -763,7 +799,7 @@ def picture_count(pr, t):
     missing = [x for x in dict.fromkeys(x[:2] for x in rest) if x not in [y[:2] for y in sent]]
 
     def called(key, wears):
-        name = "Main character" if key == "lead" else items[key]["name"] or "Unnamed"
+        name = {"lead": "Main character", "opening": "Picture to start from"}.get(key) or items[key]["name"] or "Unnamed"
         return "%s in “%s”" % (name, items[wears]["about"]) if wears in items else name
     return {"used": len(sent), "most": MOST_PICTURES, "missing": [called(*x) for x in missing], "angles": len(rest) - len(missing),
             # Somebody with several outfits in one take, which happens only when the person chose the parts.
@@ -887,6 +923,10 @@ def take_prompt(pr, t):
         at += s["seconds"]
     joined = "%d shots joined by hard cuts" % len(shots) if len(shots) > 1 else "one shot, no cuts"
     known = []
+    if "opening" in pictures:
+        known.append("%s is the last moment of the previous episode, and this one goes on from there. Shot 1 begins in the same room, seen from "
+                     "the same side, with the same furniture, objects and light, and with the people in the same places, unless Shot 1 says otherwise. "
+                     "Faces and clothes follow the descriptions of the people. Shot 1 is moving from its first moment, not a still picture." % pictures["opening"])
     for key in dict.fromkeys(k for s in t["scenes"] for k in linked[s["id"]]["people"] + [linked[s["id"]]["place"]] if k):
         name, about = items[key]["name"] or "The place", items[key]["about"]
         if key.startswith("place:"):
@@ -1009,7 +1049,7 @@ def view(pr):
             assets[key]["outdated"] = bool(a.get("file")) and not a.get("own") and signature(pr, key) not in (a.get("made_from"), a.get("accepted"))
             assets[key]["versions"] = versions(pr, key)
             assets[key]["expires"], assets[key]["again"] = a.get("expires"), bool(a.get("draft_id"))
-        projects = [{"id": x["id"], "title": x["project"]["title"], "series": x["series"], "film": bool(x["assets"].get("film", {}).get("file")),
+        projects = [{"id": x["id"], "title": x["project"]["title"], "series": x["series"], "film": bool(x["assets"].get("film", {}).get("file")), "done": bool(finished(x)),
                      "busy": any(a.get("status") == "working" for a in x["assets"].values())} for x in state["projects"]]
         done = finished(pr)
         if done:
@@ -1023,7 +1063,7 @@ def view(pr):
                           "outfits": [dict({k: a.get(k) for k in ("about", "status", "error", "file", "ok", "hidden")}, key=key, ready=has_picture(a), scenes=key in used[who],
                                            now=same_clothes(a["about"], pr["project"]["clothes"].get(who, "")))
                                       for key, a in outfits(pr, who, used[who]).items()]} for who in people}
-        return {"wardrobe": wardrobe, "library": items, "most_angles": MOST_ANGLES, "all_series": [dict(x, ending=x.get("ending", ENDING)) for x in state["series"]],
+        return {"opening": pr.get("opening"), "wardrobe": wardrobe, "library": items, "most_angles": MOST_ANGLES, "all_series": [dict(x, ending=x.get("ending", ENDING)) for x in state["series"]],
                 "ending": dict({"use": "series", "text": ""}, **pr.get("ending", {})), "ending_text": ending_text(pr),
                 "series": pr["series"],
                 "lead": pr.get("lead") if pr.get("lead") in library()["assets"] else "", "questions": questions(pr),
@@ -1519,7 +1559,8 @@ def make_draft(pr, key, target):
                                       "seconds": seconds, "aspect": aspect})
     download(result["url"], target)
     try:
-        cut = find_cut(target.name, pictures) if (DATA / "models" / finish.SPEECH_MODEL).is_dir() else None
+        # The picture to start from may fill the first shot, so it can't show where the reference pictures end.
+        cut = find_cut(target.name, [f for f in pictures if f != pr.get("opening", {}).get("file")]) if (DATA / "models" / finish.SPEECH_MODEL).is_dir() else None
         if cut:
             with lock:
                 pr.setdefault("cuts", {})[target.name] = cut
@@ -2036,8 +2077,11 @@ def use_scenario(pr, text, new):
             print("Claude could not look for new people: %s" % e)
     with lock:
         if new:
+            empty = not any(s["prompt"].strip() for s in pr["project"]["scenes"])
             pr = new_project(pr)
             pr.pop("cover", None)
+            if not empty:  # only a video that was made to go on from another one hands that on
+                pr.pop("opening", None)
         for s in found["scenes"]:
             s["place"] = "auto"
             s.pop("people", None)  # names, as they stand in the text; cast() finds the people
@@ -2225,6 +2269,20 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/library":
                 with lock:
                     change_library(pr, body)
+            elif path == "/api/opening":  # {"from": video, "back": seconds}, {"from": None}, or {"next": True} for a new video after this one
+                source = pr if body.get("next") else find_project(body["from"]) if body.get("from") else None
+                if source:
+                    with lock:
+                        if not finished(source):
+                            raise Problem("Film this video first.")
+                        if body.get("next"):
+                            pr = new_project(source, copy=False)
+                            save_state()
+                    set_opening(pr, source, body.get("back", 0))
+                else:
+                    with lock:
+                        pr.pop("opening", None)
+                        save_state()
             elif path == "/api/outfit":
                 with lock:
                     change_outfit(pr, body)

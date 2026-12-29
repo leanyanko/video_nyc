@@ -75,6 +75,9 @@ keeps the main character, the look and the shape of the one you have open. "Some
   the whole video. "Keep for some scenes" saves a new outfit without changing the rest of the video. You can also use your own picture of
   somebody in other clothes. The model only gets the pictures that a part needs. Where somebody changes clothes, the app starts a new
   part, because two pictures of one person in one take get mixed up. If you choose the parts yourself, it asks you to do that.
+- **The next episode in the same setup.** "Next episode from the last picture" makes a new video that goes on where the open one ends: same
+  room, places and clothes. Any video can also start from another one under "About the video", and from an earlier moment if the last picture
+  is dark or blurred. The model gets the picture as a guide for the first shot, so expect a close match rather than the same frame.
 - **Places.** Scenes with the name of a place in their title use its picture. You can also choose the place for each scene.
   Up to five pictures from different angles help the model keep a room the same.
 - **Things**, such as a bag that has to look the same in every video. A scene uses a thing that its text names. If the thing belongs

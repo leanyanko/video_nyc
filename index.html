@@ -51,6 +51,7 @@ button:disabled{opacity:.45;cursor:default}
 .shelf{margin-bottom:24px}.shelf summary{cursor:pointer}.shelf summary h2{display:inline}
 .angles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.angles span{position:relative;width:56px;height:56px}.angles img{width:100%;height:100%;object-fit:cover;border-radius:4px}.card .angles button{position:absolute;top:-6px;right:-6px;margin:0;padding:0;width:22px;height:22px;border-radius:50%;line-height:1}
 .who{min-width:0;contain:inline-size}.who .one{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:30px}.who .one label{margin:0;min-width:130px}.who .one select{font-size:14px;width:100%;flex:1 1 200px;max-width:100%;min-width:0}.who .one img{width:32px;height:42px;object-fit:cover;object-position:top;border-radius:4px}
+.opening{display:grid;grid-template-columns:90px 1fr;gap:12px;align-items:start;margin-bottom:12px}.opening[hidden]{display:none}.opening img{width:100%;border-radius:6px;display:block}
 .things label{display:inline-block;margin:0 16px 4px 0;color:var(--ink)}
 .wear{padding-bottom:12px}.wear label{margin-bottom:8px}.wear .new{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:start}.wear .new img{width:100%;border-radius:6px;display:block}.wear button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}.wear p{margin:0 0 8px}
 .saved{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.saved span{position:relative;width:64px}.wear .saved button{margin:0;padding:0;border-radius:6px;overflow:hidden;display:block}.wear .saved img{width:62px;height:84px;object-fit:cover;object-position:top;display:block}.wear .saved .x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;line-height:1}
@@ -94,7 +95,7 @@ dialog::backdrop{background:#0008}
       <button id="addPerson">Add a person</button><button id="addPlaces">Add pictures of places</button><button id="addThings">Add a thing, such as a bag</button>
       <input type="file" id="thingFile" accept="image/*" hidden><input type="file" id="placeFiles" accept="image/*" multiple hidden><input type="file" id="itemFile" accept="image/*" multiple hidden><input type="file" id="askFile" accept="image/*" hidden><input type="file" id="wearFile" accept="image/*" hidden></div>
   </details>
-  <nav class="videos" aria-label="Videos of this series"><span id="videos"></span><button id="newVideo">+ New video</button><button id="copyVideo">Copy this one</button></nav>
+  <nav class="videos" aria-label="Videos of this series"><span id="videos"></span><button id="newVideo">+ New video</button><button id="nextVideo" title="A new video that goes on from the last picture of this one">Next episode from the last picture</button><button id="copyVideo">Copy this one</button></nav>
   <section class="setup">
     <form class="block" id="heroBlock">
       <h2>1. Main character</h2>
@@ -125,6 +126,10 @@ dialog::backdrop{background:#0008}
       </div>
       <p class="note" id="splitNote"></p>
       <label>Shape<select data-p="aspect"><option value="9:16">Vertical 9:16</option><option value="16:9">Wide 16:9</option></select></label>
+      <label id="openingPart">Start from the last picture of<select id="openingPick"></select></label>
+      <div class="opening" id="opening" hidden><a id="openingLink" target="_blank" title="Open the whole picture"><img id="openingPicture" alt="The picture this video starts from"></a>
+        <div><label>Seconds before the end of that video<input type="number" id="openingBack" min="0" step="0.5"></label><p class="note">Take an earlier moment if the last one is dark or blurred. Clothes come from below, not from this picture.</p></div></div>
+      <p class="err" id="openingErr" role="alert"></p>
       <fieldset id="clothes"><legend>Clothes in this video. Leave empty for no change.</legend><div id="worn"></div><p class="err" id="wornErr" role="alert"></p></fieldset>
     </div>
   </section>
@@ -274,7 +279,7 @@ function open(j) {
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes', 'opening']) S[k] = j[k];
   if (!endTimer && !endSaving) { S.ending = j.ending; S.ending_text = j.ending_text; S.all_series = j.all_series; }
   if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
     && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
@@ -519,6 +524,7 @@ function paint() {
       ...(f.file ? [el('a', {className: 'button', href: '/media/' + f.file, download: (p.title || 'film') + '.mp4', textContent: 'Download'})] : []));
   } else $('film').replaceChildren();
   paintQuestions();
+  paintOpening();
   paintClothes();
   paintLibrary();
   paintFinish(one);
@@ -696,6 +702,32 @@ $('seriesTitle').oninput = e => {
 };
 
 // ---------- people the app does not know yet ----------
+// The picture that the first shot goes on from.
+function paintOpening() {
+  const films = S.projects.filter(v => v.id !== S.id && v.series === S.series && (v.done || v.id === S.opening?.from));
+  const pick = $('openingPick'), now = JSON.stringify([S.id, films.map(v => [v.id, v.title])]);
+  $('nextVideo').hidden = !S.finished;
+  $('openingPart').hidden = !films.length;
+  if (pick.dataset.now !== now) {
+    pick.dataset.now = now;
+    pick.replaceChildren(el('option', {value: '', textContent: 'No video, start fresh'}), ...films.map(v => el('option', {value: v.id, textContent: v.title || 'Untitled'})));
+  }
+  if (pick !== document.activeElement) pick.value = S.opening?.from || '';
+  $('opening').hidden = !S.opening;
+  if (!S.opening) return;
+  $('openingLink').href = '/media/' + S.opening.file;
+  if ($('openingPicture').getAttribute('src') !== '/media/' + S.opening.file) $('openingPicture').src = '/media/' + S.opening.file;
+  if ($('openingBack') !== document.activeElement) $('openingBack').value = S.opening.back;
+}
+async function openFrom(body) {
+  $('openingErr').textContent = '';
+  if (timer) save();
+  await saving;
+  try { const j = await post('/api/opening', body); j.rev === S.rev && j.id === S.id ? take(j) : open(j); return true; } catch (e) { $('openingErr').textContent = e.message; paintOpening(); }
+}
+$('openingPick').onchange = e => { e.target.blur(); openFrom({from: e.target.value}); };
+$('openingBack').onchange = e => { e.target.blur(); openFrom({from: S.opening.from, back: +e.target.value}); };
+$('nextVideo').onclick = async e => { e.target.disabled = true; if (await openFrom({next: true})) scrollTo(0, 0); e.target.disabled = false; };
 // What somebody wears in this video only. Their avatar in the series stays as it is.
 function paintClothes() {
   const byKey = Object.fromEntries(S.library.map(a => [a.key, a])), others = [...new Set(Object.values(S.cast).flatMap(c => c.people))].filter(k => byKey[k]);
