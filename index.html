@@ -43,7 +43,7 @@ button:disabled{opacity:.45;cursor:default}
 .scene{margin-bottom:24px;scroll-margin-top:80px}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.row label{margin:0 0 12px}.row .grow{flex:1;min-width:180px}
 .note{font-size:14px;color:var(--soft)}.err{color:var(--bad);font-size:14px;margin:8px 0;overflow-wrap:anywhere}
-.film{display:grid;grid-template-columns:minmax(0,300px) 1fr;gap:20px;padding:20px 0}
+.film{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:28px;padding:20px 0;align-items:start}
 .versions{margin-top:10px}.versions p{margin:0 0 6px}.versions button{display:block;width:100%;text-align:left;font-size:14px;padding:6px 10px;margin:0 0 6px}.versions button[aria-pressed=true]{border-color:var(--go);box-shadow:inset 0 0 0 1px var(--go)}.versions small{display:block;color:var(--soft)}
 .api{border-top:1px solid var(--line);padding:14px 0}.api h3{display:flex;gap:10px;align-items:baseline;font-size:16px;margin:0 0 4px}.api h3 span{font-size:14px;font-weight:400}.api .saved{color:var(--go)}.api p{margin:0 0 8px}.api p:empty{display:none}
 .api .use{color:var(--ink);font-size:16px;margin-bottom:8px}.api input[type=radio]{display:inline;width:18px;height:18px;margin:0 8px 0 0;vertical-align:-3px;accent-color:var(--go)}.keyRow{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.keyRow input{flex:1;min-width:200px;margin:0}
@@ -53,7 +53,11 @@ button:disabled{opacity:.45;cursor:default}
 .who{min-width:0;contain:inline-size}.who .one{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:30px}.who .one label{margin:0;min-width:130px}.who .one select{font-size:14px;width:100%;flex:1 1 200px;max-width:100%;min-width:0}.who .one img{width:32px;height:42px;object-fit:cover;object-position:top;border-radius:4px}
 .opening{display:grid;grid-template-columns:90px 1fr;gap:12px;align-items:start;margin-bottom:12px}.opening[hidden]{display:none}.opening img{width:100%;border-radius:6px;display:block}
 #clipBox{width:min(820px,94vw)}.clipGrid{display:grid;grid-template-columns:240px 1fr;gap:20px;align-items:start}.clipGrid>div{min-width:0}.clipGrid video{width:100%;max-height:60vh;background:#000;border-radius:6px}@media(max-width:600px){.clipGrid{grid-template-columns:1fr}}
-.existing .toFilm{display:none}.clip{border:1px solid var(--go);border-radius:8px;padding:12px;margin-bottom:12px}.clip p{margin:0 0 8px}.clip button{padding:5px 10px;font-size:14px;margin:0 4px 0 0}
+.between{border-left:3px solid var(--taxi);padding:4px 12px;margin:0 0 24px;font-size:14px;color:var(--soft)}
+.piece{display:grid;grid-template-columns:64px 1fr;gap:14px;padding:12px 0;border-top:1px solid var(--line);align-items:start}.piece>video,.piece>.none{width:64px;aspect-ratio:9/16;object-fit:cover;border-radius:6px;background:var(--line)}.piece>div{min-width:0}.piece h3,.shot h3{font-size:16px;margin:0 0 6px;overflow-wrap:anywhere}.piece label{display:inline-block;margin:0 12px 8px 0}.piece input{display:inline-block;width:84px;margin:0 0 0 6px;padding:5px 8px}.piece button,.shot button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}.piece .over{border-left:3px solid var(--go);padding:2px 0 2px 12px;margin:6px 0 10px}.piece .over p{margin:0 0 8px}
+.playing{background:color-mix(in srgb,var(--taxi) 14%,transparent)}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:16px;margin-top:12px}.shot video{width:100%;border-radius:6px;background:#000;display:block;margin-bottom:8px}.shot p{margin:0 0 6px}
+#filmFrame{position:sticky;top:12px}
 #compareBox{width:min(900px,94vw)}.versus{display:grid;grid-template-columns:1fr 1fr;gap:16px}.versus>div{min-width:0}.versus video{width:100%;max-height:60vh;background:#000;border-radius:6px;display:block;margin-top:8px}
 .things label{display:inline-block;margin:0 16px 4px 0;color:var(--ink)}
 .wear{padding-bottom:12px}.wear label{margin-bottom:8px}.wear .new{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:start}.wear .new img{width:100%;border-radius:6px;display:block}.wear button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}.wear p{margin:0 0 8px}
@@ -145,17 +149,34 @@ dialog::backdrop{background:#0008}
   <nav class="clock" id="clock" aria-label="Scenes by length"></nav>
   <div class="total" id="total"></div>
   <div class="steps">
-    <button id="drafts"></button><button id="finals"></button><button id="join">Join the parts into one video</button><button id="compare">Compare takes</button>
+    <button id="drafts"></button><button id="finals"></button><button id="compare">Compare takes</button>
     <span class="note" id="locked">Generate the main character first.</span>
     <span class="note" id="unanswered"></span>
     <span class="note" id="undecided"></span>
     <span class="err" id="message" role="alert"></span>
   </div>
-  <section id="film"></section>
   <section id="scenes"></section>
   <button id="add">Add a scene</button>
   </section>
-  <h2 style="margin-top:32px">3. Subtitles, end screen, cover picture and post</h2>
+  <h2 style="margin-top:32px" id="cutHead">3. Put the film together</h2>
+  <p class="note" id="cutHint"></p>
+  <section id="cutting" hidden>
+    <div class="film">
+      <div><div id="filmFrame"></div>
+        <p><button id="putIn">Put a clip in here</button> <button id="cutHere">Cut here</button></p>
+        <p class="note" id="filmNote"></p>
+        <a class="button" id="filmGet" hidden>Download</a> <button id="join">Join again</button>
+        <div id="filmVersions" class="versions"></div></div>
+      <div><div id="pieces"></div>
+        <p><button id="undoEdit">Undo</button> <button id="asScript">Start over: the parts in the order of the story</button></p>
+        <p class="err" id="editErr" role="alert"></p></div>
+    </div>
+    <h2>Everything filmed for this episode</h2>
+    <p class="note">Older takes are here too. Nothing is ever deleted.</p>
+    <div class="shots" id="shots"></div>
+    <p><button id="otherFilm">Add film from another episode</button></p>
+  </section>
+  <h2 style="margin-top:32px">4. Subtitles, end screen, cover picture and post</h2>
   <p class="note" id="finishNote"></p>
   <section class="finish" id="finish" hidden>
     <div class="block">
@@ -219,16 +240,14 @@ dialog::backdrop{background:#0008}
 <dialog id="compareBox"><form method="dialog"><h2>Compare takes</h2><p class="note">Turn the sound on in the one you want to hear.</p>
   <div class="versus"><div><select aria-label="Left"></select><video controls playsinline></video></div><div><select aria-label="Right"></select><video controls playsinline muted></video></div></div>
   <div class="blockEnd"><button type="button" class="main" id="playBoth">Play both from the start</button><button>Close</button></div></form></dialog>
-<dialog id="clipBox"><form method="dialog"><h2>Existing film for “<span id="clipFor"></span>”</h2>
+<dialog id="clipBox"><form method="dialog"><h2 id="clipTitle"></h2>
   <div class="clipGrid"><video id="clipVideo" controls playsinline></video><div>
-    <label>Scene<select id="clipPick"></select></label>
-    <div class="row"><label class="grow">Starts at, in seconds<input type="number" id="clipFrom" min="0" step="0.1"></label><label class="grow">Length, in seconds<input type="number" id="clipLong" min="3" max="45" step="1"></label></div>
-    <label>How to show it<select id="clipHow"><option value="own">As the whole scene, with its own sound (free)</option><option value="over">As a flashback, while the talk of this scene goes on</option></select></label>
-    <label id="clipAtPart">The flashback begins after this many seconds of talk<input type="number" id="clipAt" min="0" max="40" step="0.5"></label>
+    <label>Film<select id="clipPick"></select></label>
+    <div class="row"><label class="grow">Starts at, in seconds<input type="number" id="clipFrom" min="0" step="0.1"></label><label class="grow">Length, in seconds<input type="number" id="clipLong" min="0.5" max="300" step="0.1"></label></div>
     <p><button type="button" id="clipTry">Play this piece</button> <button type="button" id="clipHere">Start at the moment shown (<span id="clipNow">0.0</span>)</button></p>
-    <p class="note" id="clipNote"></p>
+    <label id="clipHowPart">Sound<select id="clipHow"><option value="over">The talk goes on, and the clip is only seen</option><option value="own">The film waits, and the clip plays with its own sound</option></select></label>
     <p class="err" id="clipErr" role="alert"></p></div></div>
-  <div class="blockEnd"><button>Cancel</button><button type="button" class="main" id="clipUse">Use this piece (free)</button></div></form></dialog>
+  <div class="blockEnd"><button>Cancel</button><button type="button" class="main" id="clipUse">Put it in (free)</button></div></form></dialog>
 <dialog id="scriptBox"><form method="dialog">
   <h2>Add a scenario</h2>
   <p class="note">Paste the whole text or open a file. If it has headings such as “Scene 1 — Title” or “00–06 sec — Kitchen”, those become the scenes. <span id="scriptHow"></span></p>
@@ -255,17 +274,8 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const shape = () => 'frame ' + (S.project.aspect === '9:16' ? 'v' : 'h');
 let layout;
 // The server decides where parts begin (settle() in server.py); this only groups by it.
-function roots() {
-  const out = {}, before = new Set();
-  for (const s of S.project.scenes) {
-    if (alone(s)) continue;
-    if (before.has(s.with)) out[s.id] = out[s.with] || s.with;
-    before.add(s.id);
-  }
-  return out;
-}
 function takes() {
-  const out = [], all = S.project.scenes, root = roots();
+  const out = [], all = S.project.scenes, root = S.roots;
   for (const s of all.filter(s => !root[s.id]).flatMap(s => [s, ...all.filter(x => root[x.id] === s.id)])) {
     if (!out.length || S.starts.includes(s.id)) out.push({id: s.id, seconds: 0, scenes: []});
     out.at(-1).scenes.push(s);
@@ -276,8 +286,7 @@ function takes() {
 const sum = () => S.project.scenes.reduce((n, s) => n + s.seconds, 0);
 // Stretch or shorten all scenes in proportion so that they add up to the chosen length.
 function fit() {
-  // Existing film keeps its length.
-  const all = S.project.scenes.filter(s => !s.clip), fixed = sum() - all.reduce((n, s) => n + s.seconds, 0), goal = S.project.length, k = (goal - fixed) / (sum() - fixed);
+  const all = S.project.scenes, goal = S.project.length, k = goal / sum();
   for (const s of all) s.seconds = Math.max(3, Math.min(S.longest, Math.round(s.seconds * k)));
   for (let guard = 0; sum() !== goal && guard < 1000; guard++) {
     const step = Math.sign(goal - sum()), able = all.filter(s => step > 0 ? s.seconds < S.longest : s.seconds > 3);
@@ -309,7 +318,7 @@ function open(j) {
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes', 'opening', 'models', 'longest']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes', 'opening', 'models', 'longest', 'roots', 'apart', 'edited', 'footage', 'timeline']) S[k] = j[k];
   if (!endTimer && !endSaving) { S.ending = j.ending; S.ending_text = j.ending_text; S.all_series = j.all_series; }
   if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
     && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
@@ -333,7 +342,7 @@ const model = id => S.models.find(m => m.id === (id || 'kling'));
 // What a take costs: its seconds, at least the model's shortest, and for some models the pictures.
 function price(kind, ts) {
   const m = model(S.project.model);
-  return ts.filter(t => !clipped(t)).reduce((n, t) => n + (kind === 'final' ? t.seconds * S.prices.final
+  return ts.reduce((n, t) => n + (kind === 'final' ? t.seconds * S.prices.final
     : Math.max(m.shortest, t.seconds) * m.draft + Math.max(0, (S.pictures[t.id]?.used || 0) - (m.free ?? 99)) * (m.extra || 0)), 0);
 }
 // 1080p and other expensive orders take a second press.
@@ -381,37 +390,20 @@ function fill(box, keys, empty) {
   if (box.dataset.now === now) return;
   box.dataset.now = now;
   box.className = shape();
-  if (busy) return box.replaceChildren(busy === 'film' ? 'Joining the parts…' : busy === 'subtitles' ? 'Making subtitles…' : busy === 'ending' ? 'Adding the end screen…' : busy === 'character' ? 'Making the picture…' : 'Filming… this can take several minutes');
+  if (busy) return box.replaceChildren(busy === 'film' ? 'Joining the pieces…' : busy === 'subtitles' ? 'Making subtitles…' : busy === 'ending' ? 'Adding the end screen…' : busy === 'character' ? 'Making the picture…' : 'Filming… this can take several minutes');
   if (!key) return box.replaceChildren(empty);
   const src = '/media/' + asset(key).file;
   box.replaceChildren(src.endsWith('mp4') ? el('video', {src, controls: true, playsInline: true, preload: 'metadata'}) : el('img', {src, alt: ''}));
 }
 
-const shapeOf = () => JSON.stringify([S.project.split, takes().map(t => t.scenes.map(s => [s.id, s.clip && [s.clip.file, s.clip.start], s.over && [s.over.file, s.over.start]])), S.project.scenes.map(s => s.id)]);
-// Existing film needs no filming. A talk with a flashback in it is filmed as a part of its own.
-const alone = s => !!(s.clip || s.over);
-const clipped = t => !!t.scenes[0].clip;
-// Seconds that the lines in quotes take when they are said, as in words_need() in server.py.
-const wordsNeed = s => Math.round([...s.prompt.matchAll(/["“]([^"“”]+)["”]/g)].reduce((n, m) => n + m[1].trim().split(/\s+/).length, 0) / 3);
-const overEnd = s => Math.min(s.over.at + s.over.seconds, s.seconds - 1);
+const shapeOf = () => JSON.stringify([S.project.split, takes().map(t => t.scenes.map(s => s.id)), S.project.scenes.map(s => s.id)]);
+// Seconds that the lines in quotes take when they are said.
+const wordsNeed = s => Math.round([...s.prompt.matchAll(/["“]([^"“”]+)["”]/g)].reduce((n, m) => n + m[1].trim().split(/\s+/).length, 0) / 3.5);
 // Where a filmed part starts. The model often opens with the reference pictures.
 function cutField(id) {
   const at = el('input', {type: 'number', min: 0, max: 8, step: .1, id: 'ca-' + id, onchange: () => cutStart(id, +at.value)});
   return el('div', {id: 'c-' + id, className: 'start', hidden: true}, el('label', {}, 'Starts at, in seconds', at),
     el('button', {id: 'cb-' + id, onclick: () => cutStart(id, asset('draft:' + id).cut?.start ? 0 : null)}), el('p', {className: 'note', id: 'cn-' + id}));
-}
-// Scenes in the same place that have others between them, such as a flashback, can share a take, so that the place stays the same.
-function withField(s, i) {
-  const pick = el('select', {onchange: () => {
-    // The scenes that follow it in the same part come along, so that one choice is enough.
-    if (s.over) { s.with = pick.value; return later(); }
-    const part = takes().find(t => t.scenes.includes(s)).scenes;
-    for (const x of pick.value ? part.slice(part.indexOf(s)) : [s]) x.with = pick.value;
-    buildScenes(); later();
-  }}, el('option', {value: '', textContent: s.over ? 'The scene before it' : 'The scenes next to it, as usual'}),
-    ...S.project.scenes.slice(0, i).flatMap((x, n) => alone(x) || roots()[x.id] ? [] : [el('option', {value: x.id, textContent: `Scene ${n + 1}, ${x.title}`})]));
-  pick.value = (s.over ? s.with : roots()[s.id]) || '';
-  return pick;
 }
 const listed = x => x.length < 2 ? x.join('') : x.slice(0, -1).join(', ') + ' and ' + x.at(-1);
 const span = x => x.length > 1 && x.at(-1) - x[0] === x.length - 1 ? `${x[0]}–${x.at(-1)}` : listed(x);
@@ -431,50 +423,38 @@ function buildScenes() {
   const at = document.activeElement, spot = at?.dataset?.field, from = at?.selectionStart, to = at?.selectionEnd;
   const all = S.project.scenes;
   layout = shapeOf();
-  // In the order of the story. A take whose scenes have others between them comes up again, with a link to where it is filmed.
-  const list = takes(), runs = [];
-  for (const s of all) {
-    const t = list.find(t => t.scenes.includes(s));
-    if (runs.at(-1)?.t === t) runs.at(-1).scenes.push(s);
-    else runs.push({t, scenes: [s], again: runs.some(r => r.t === t)});
-  }
-  $('scenes').replaceChildren(...runs.map(({t, scenes, again}) => el('article', {className: 'take'},
-    again ? el('div', {}, el('h2', {textContent: `Part ${list.indexOf(t) + 1} of ${list.length}, continued`}),
-      el('p', {className: 'note'}, `Filmed in one take with scene ${all.indexOf(t.scenes[0]) + 1}, and shown here in the finished video. `),
-      el('button', {textContent: `Go to part ${list.indexOf(t) + 1}`, onclick: () => $('h-' + t.id).scrollIntoView({behavior: 'smooth', block: 'center'})}))
-    : el('div', {}, el('h2', {id: 'h-' + t.id}), el('div', {id: 'f-' + t.id}),
+  // One block for each take. Its scenes keep the numbers they have in the story.
+  const list = takes();
+  $('scenes').replaceChildren(...list.map(t => el('article', {className: 'take'},
+    el('div', {}, el('h2', {id: 'h-' + t.id}), el('div', {id: 'f-' + t.id}),
       el('a', {id: 'g-' + t.id, className: 'button', textContent: 'Download', hidden: true}),
       el('button', {id: 'd-' + t.id, onclick: () => make('draft', [t.id])}),
       el('button', {id: 'q-' + t.id, onclick: () => make('final', [t.id])}),
       el('div', {className: 'note', id: 'n-' + t.id}), cutField(t.id), el('div', {className: 'note', id: 'r-' + t.id}), el('div', {className: 'versions', id: 'v-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id})),
-    el('div', {}, ...scenes.map(s => {
+    el('div', {}, ...t.scenes.flatMap((s, k) => {
       const i = all.indexOf(s);
       const bind = (e, prop, read) => { e.dataset.field = prop + s.id; e.oninput = () => { s[prop] = read(e); later(); }; return e; };
       const len = el('select');
       for (let k = 3; k <= S.longest_scene; k++) len.append(el('option', {value: k, textContent: k + ' seconds', selected: k === s.seconds}));
       const move = d => { [all[i], all[i + d]] = [all[i + d], all[i]]; buildScenes(); later(); };
-      return el('div', {className: 'scene' + (s.clip ? ' existing' : ''), id: 'scene-' + s.id},
+      const gap = k ? all.slice(all.indexOf(t.scenes[k - 1]) + 1, i) : [];
+      return [...(gap.length ? [el('p', {className: 'between', textContent: `In the film, ${listed(gap.map(x => `“${x.title}”`))} ${gap.length > 1 ? 'come' : 'comes'} here. ${gap.length > 1 ? 'They are' : 'It is'} filmed apart and cut in.`})] : []),
+        el('div', {className: 'scene', id: 'scene-' + s.id},
         el('div', {className: 'row'},
           el('label', {className: 'grow'}, `Scene ${i + 1}`, bind(el('input', {value: s.title}), 'title', e => e.value)),
           el('label', {}, 'Length', bind(len, 'seconds', e => +e.value))),
-        ...(s.clip ? [el('div', {className: 'clip'}, el('p', {}, `This scene shows film from “${s.clip.from}”, from second ${s.clip.start}, with its own sound. It costs nothing.`),
-          el('button', {textContent: 'Choose another moment', onclick: () => pickFootage(s)}), el('button', {textContent: 'Film this scene instead', onclick: () => useClip(s, null).catch(show)}))] : []),
-        ...(s.over ? [el('div', {className: 'clip'}, el('p', {id: 'ov-' + s.id}),
-          el('div', {className: 'row'}, ...[['at', 'Begins after, in seconds', 0], ['seconds', 'Length of the flashback, in seconds', 1]].map(([k, label, min]) => { const e = el('input', {type: 'number', min, step: .5, value: s.over[k]}); e.dataset.field = k + 'over' + s.id; e.oninput = () => { if (e.value !== '') { s.over[k] = +e.value; later(); } }; return el('label', {className: 'grow'}, label, e); })),
-          el('button', {textContent: 'Choose another moment', onclick: () => pickFootage(s)}), el('button', {textContent: 'Take the flashback out', onclick: () => useClip(s, null).catch(show)}))] : []),
-        el('p', {className: 'err toFilm', id: 'wo-' + s.id}),
-        el('label', {className: 'toFilm'}, 'What happens, what is said, how the camera moves', bind(el('textarea', {value: s.prompt, rows: 4}), 'prompt', e => e.value)),
-        el('div', {className: 'row toFilm'}, el('label', {className: 'grow', id: 'pl-' + s.id}, 'Place', bind(el('select'), 'place', e => e.value)),
+        el('p', {className: 'err', id: 'wo-' + s.id}),
+        el('label', {}, 'What happens, what is said, how the camera moves', bind(el('textarea', {value: s.prompt, rows: 4}), 'prompt', e => e.value)),
+        el('div', {className: 'row'}, el('label', {className: 'grow', id: 'pl-' + s.id}, 'Place', bind(el('select'), 'place', e => e.value)),
           el('span', {className: 'note grow', id: 'pp-' + s.id})),
-        el('fieldset', {className: 'things who toFilm', id: 'wh-' + s.id}),
-        el('fieldset', {className: 'things toFilm', id: 'th-' + s.id}),
-        ...(s.clip || !all.slice(0, i).some(x => !alone(x)) ? [] : [el('label', {}, s.over ? 'Goes on in the same place as' : 'Film in one take with', withField(s, i))]),
-        ...(i && S.project.split === 'manual' && !roots()[s.id] ? [el('label', {}, bind(el('input', {type: 'checkbox', checked: s.cut}), 'cut', e => e.checked), 'Start a new part here')] : []),
+        el('fieldset', {className: 'things who', id: 'wh-' + s.id}),
+        el('fieldset', {className: 'things', id: 'th-' + s.id}),
+        ...(i && S.project.split === 'manual' && !S.roots[s.id] ? [el('label', {}, bind(el('input', {type: 'checkbox', checked: s.cut}), 'cut', e => e.checked), 'Start a new part here')] : []),
         el('div', {className: 'row'},
           el('button', {textContent: 'Move up', disabled: !i, onclick: () => move(-1)}),
           el('button', {textContent: 'Move down', disabled: i === all.length - 1, onclick: () => move(1)}),
-          ...(alone(s) || S.projects.length < 2 ? [] : [el('button', {textContent: 'Use existing film', title: 'Show a scene that another video has filmed already', onclick: () => pickFootage(s)})]),
-          el('button', {textContent: 'Remove', onclick: () => { all.splice(i, 1); buildScenes(); later(); }})));
+          ...(S.apart.includes(s.id) ? [el('button', {textContent: 'Film it together with the other scenes', onclick: async () => { if (timer) save(); await saving; try { open(await post('/api/together', {scene: s.id})); } catch (e) { show(e); } }})] : []),
+          el('button', {textContent: 'Remove', onclick: () => { all.splice(i, 1); buildScenes(); later(); }})))];
     })))));
   const back = spot && document.querySelector(`[data-field="${spot}"]`);
   if (back) { back.focus({preventScroll: true}); if (from != null) back.setSelectionRange(from, to); }
@@ -524,24 +504,25 @@ function paint() {
   $('locked').hidden = !!heroReady;
 
   // People in a part whose outfit picture is being made or not approved yet.
-  const waiting = t => clipped(t) ? [] : ['lead', ...new Set(t.scenes.flatMap(s => S.cast[s.id]?.people || []))].filter(k => S.wardrobe[k]?.undecided);
+  const waiting = t => ['lead', ...new Set(t.scenes.flatMap(s => S.cast[s.id]?.people || []))].filter(k => S.wardrobe[k]?.undecided);
   $('undecided').textContent = list.some(t => waiting(t).length) ? 'Look at the new outfit under “Clothes in this video” first: use it or remove it.' : '';
-  const cost = (kind, ts) => money(price(kind, ts)), tooLong = t => !clipped(t) && t.scenes.find(s => s.seconds > S.longest);
+  const cost = (kind, ts) => money(price(kind, ts)), tooLong = t => t.scenes.find(s => s.seconds > S.longest);
   const busy = t => working('draft:' + t.id) || working('final:' + t.id);
   const has = k => asset(k).file && asset(k).mode === S.mode;
-  const one = list.length === 1 && !p.scenes.some(s => s.over);
+  const one = list.length === 1 && !S.edited && !S.opening?.recap;
+  const alone = list.length === 1;
   list.forEach((t, n) => {
     const d = 'draft:' + t.id, q = 'final:' + t.id;
-    $('h-' + t.id).textContent = one ? `Your video, ${t.seconds} seconds` : `Part ${n + 1} of ${list.length}, ${t.seconds} seconds`;
+    $('h-' + t.id).textContent = alone ? `Your video, ${t.seconds} seconds` : `Part ${n + 1} of ${list.length}, ${t.seconds} seconds`;
     const numbers = t.scenes.map(s => p.scenes.indexOf(s) + 1), apart = numbers.some((x, i) => i && x !== numbers[i - 1] + 1);
-    if (apart) $('h-' + t.id).textContent += `. Scenes ${listed(numbers)} are filmed in one take`;
+    if (apart) $('h-' + t.id).textContent += `. One room, one take: scenes ${listed(numbers)}`;
     fill($('f-' + t.id), usable(q) || working(q) ? [q, d] : [d], heroReady ? 'Not filmed yet' : 'Needs the main character first');
     const shown = asset(usable(q) ? q : d), link = $('g-' + t.id);
     link.hidden = busy(t) || !shown.file || shown.mode !== S.mode;
     if (!link.hidden) { link.href = '/media/' + shown.file; link.download = (p.title || 'video') + (one ? '' : ` part ${n + 1}`) + '.mp4'; }
-    $('d-' + t.id).hidden = one || clipped(t); // the buttons above do the same
+    $('d-' + t.id).hidden = alone; // the buttons above do the same
     const by = asset(d).model === 'clip' ? 'kling' : asset(d).model || 'kling';
-    $('q-' + t.id).hidden = one || clipped(t) || (has(d) ? by !== 'kling' : !film.sharp);
+    $('q-' + t.id).hidden = alone || (has(d) ? by !== 'kling' : !film.sharp);
     $('d-' + t.id).textContent = `${has(d) ? 'Film this part again' : 'Film this part'} (${cost('draft', [t])})`;
     $('d-' + t.id).disabled = busy(t) || !heroReady || waiting(t).length > 0 || !!tooLong(t);
     $('q-' + t.id).textContent = `Make 1080p (${cost('final', [t])})`;
@@ -549,10 +530,9 @@ function paint() {
     $('n-' + t.id).textContent = busy(t) ? '' : has(d) && !usable(d) ? 'This was filmed before your last change.' : usable(q) ? 'Showing 1080p.' : has(d) ? `Showing the ${model(by).size} ${model(by).sharp ? 'draft' : 'take'} from ${model(by).title}.` : '';
     if (!busy(t) && has(d) && !usable(d) && by !== p.model) $('n-' + t.id).textContent = `This was filmed with ${model(by).title}. ${film.title} has not filmed this part yet.`;
     if (tooLong(t)) $('n-' + t.id).textContent = `“${tooLong(t).title}” is ${tooLong(t).seconds} seconds long, and ${film.title} films at most ${S.longest} at once. Make the scene shorter or choose another model.`;
-    if (clipped(t)) $('n-' + t.id).textContent = busy(t) ? '' : 'Existing film, no cost.';
     $('n-' + t.id).className = tooLong(t) ? 'err' : 'note';
     const cut = asset(d).cut || {start: 0, sound: 0}, cutting = cutBusy === t.id;
-    $('c-' + t.id).hidden = busy(t) || !has(d) || clipped(t);
+    $('c-' + t.id).hidden = busy(t) || !has(d);
     if ($('ca-' + t.id) !== document.activeElement) $('ca-' + t.id).value = +cut.start.toFixed(2);
     $('ca-' + t.id).disabled = $('cb-' + t.id).disabled = !!cutBusy;
     $('cb-' + t.id).textContent = cut.start ? 'Show the whole take' : 'Cut the opening pictures (free)';
@@ -561,7 +541,7 @@ function paint() {
     $('cn-' + t.id).className = cutError[t.id] && !cutting ? 'err' : 'note';
     const called = k => { const a = S.library.find(x => x.key === (k === 'lead' ? S.lead : k)); return a ? named(a) : 'Main character'; }, changed = S.changes[t.id] || [];
     const n9 = S.pictures[t.id], left = n9 ? [...n9.missing, ...(n9.angles ? [n9.angles === 1 ? 'one other angle' : `${n9.angles} other angles`] : [])] : [];
-    $('r-' + t.id).textContent = clipped(t) || !n9 || (n9.used < 2 && !changed.length) ? '' : `Sends ${n9.used} of ${n9.most} possible pictures to the model.` + (left.length ? ` No room for: ${left.join(', ')}.` : '')
+    $('r-' + t.id).textContent = !n9 || (n9.used < 2 && !changed.length) ? '' : `Sends ${n9.used} of ${n9.most} possible pictures to the model.` + (left.length ? ` No room for: ${left.join(', ')}.` : '')
       + (n9.mixed.length ? ` ${n9.mixed.map(called).join(', ')}: more than one outfit in this part, which the model can mix up. Tick “Start a new part here” where the clothes change.` : '')
       + (changed.length ? ` A new part starts here because ${changed.map(called).join(' and ')} changes clothes.` : '');
     $('r-' + t.id).className = n9?.missing.length || n9?.mixed.length ? 'err' : 'note';
@@ -569,13 +549,10 @@ function paint() {
     $('e-' + t.id).textContent = asset(q).error || asset(d).error || '';
   });
   for (const s of p.scenes) {
-    if (s.over && $('ov-' + s.id)) $('ov-' + s.id).textContent = overEnd(s) - s.over.at < .5 ? 'The scene is too short to show the flashback. Make it longer, or let the flashback begin earlier.'
-      : `The talk goes on for the whole scene. From second ${s.over.at} to ${overEnd(s)}, viewers see film from “${s.over.from}” without its sound, and before and after that the talk itself. Changing this is free.`;
-    const need = s.clip ? 0 : wordsNeed(s), short = s.over && need > s.seconds;
+    const need = wordsNeed(s), short = need > s.seconds && !usable('draft:' + list.find(t => t.scenes.includes(s)).id);
     if ($('wo-' + s.id)) $('wo-' + s.id).replaceChildren(...(short ? [`The words take about ${need} seconds, but the scene has ${s.seconds}. Some would be rushed or left out. `, el('button', {textContent: `Make it ${need} seconds`, onclick: () => { const all = sum() === p.length; s.seconds = need; if (all) p.length = sum(); buildScenes(); later(); }})] : []));
   }
   const total = sum(), all = p.scenes;
-  const shownOnly = all.reduce((n, s) => n + (s.clip ? s.seconds : 0), 0), free = all.reduce((n, s) => n + (s.clip ? s.seconds : 0), 0), filmed = all.filter(s => !s.clip).length;
   const long = total > S.longest, lengths = [...new Set([15, 30, 45, 60, 90, 120, p.length])].sort((a, b) => a - b);
   if ($('length') !== document.activeElement || $('length').options.length !== lengths.length)
     $('length').replaceChildren(...lengths.map(n => el('option', {value: n, textContent: `${n} seconds`, selected: n === p.length})));
@@ -584,45 +561,32 @@ function paint() {
   auto.textContent = p.length > S.longest || dressing ? 'Split for best quality' : 'One continuous take';
   manual.textContent = 'I choose the parts';
   $('splitNote').textContent = p.split === 'manual' ? 'Tick “Start a new part here” on the scenes that should begin a part.'
-    : p.length - shownOnly > S.longest ? `${film.title} films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.${dressing ? ' It also starts a new part where somebody changes clothes.' : ''}`
+    : p.length > S.longest ? `${film.title} films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.${dressing ? ' It also starts a new part where somebody changes clothes.' : ''}`
     : dressing ? 'A new part starts where somebody changes clothes, so that the model gets only one picture of each person. The price does not change, because it is per second.' : '';
   const off = total !== p.length, text = !total ? 'Add a scene to start.'
-    : one ? `${total} seconds, filmed in one continuous take.` : `${total} seconds, filmed in ${list.length === 1 ? 'one take' : list.length + ' parts'} and then joined.`;
+    : alone ? `${total} seconds, filmed in one continuous take.` : `${total} seconds, filmed in ${list.length} parts and then joined.`;
   $('total').replaceChildren(text, ...(total && off ? [` You chose ${p.length} seconds. `,
-    el('button', {textContent: `Fit the scenes to ${p.length} seconds`, disabled: p.length - free < 3 * filmed || p.length - free > S.longest * filmed, onclick: fit})] : []));
+    el('button', {textContent: `Fit the scenes to ${p.length} seconds`, disabled: p.length < 3 * all.length || p.length > S.longest * all.length, onclick: fit})] : []));
   $('total').className = 'total' + (total && off ? ' off' : '');
   $('clock').replaceChildren(...p.scenes.map(s => { const t = list.find(t => t.scenes.includes(s)); const a = el('a', {href: '#' + S.id, onclick: e => { e.preventDefault(); $('scene-' + s.id).scrollIntoView({behavior: 'smooth'}); }, textContent: s.title, title: `${s.title}, ${s.seconds} seconds`, className: usable('draft:' + t.id) ? 'ready' : ''}); a.style.flex = s.seconds + ' 1 0'; return a; }));
 
-  const needD = list.filter(t => !usable('draft:' + t.id) && !busy(t) && !clipped(t)), toFilm = list.filter(t => !clipped(t)).length;
+  const needD = list.filter(t => !usable('draft:' + t.id) && !busy(t));
   const needQ = list.filter(t => usable('draft:' + t.id) && !usable('final:' + t.id) && !busy(t) && !tooLate(asset('draft:' + t.id)));
   const everyPart = list.length === 1 ? 'the' : list.length === 2 ? 'both' : `all ${list.length}`;
-  const again = one && !clipped(list[0]) && !needD.length && !busy(list[0]);
-  $('drafts').textContent = one ? `${film.sharp ? again ? 'Film a new draft' : 'Film a draft' : again ? 'Film it again' : 'Film it'} (${cost('draft', list)})`
+  const again = alone && !needD.length && !busy(list[0]);
+  $('drafts').textContent = alone ? `${film.sharp ? again ? 'Film a new draft' : 'Film a draft' : again ? 'Film it again' : 'Film it'} (${cost('draft', list)})`
     : !needD.length ? 'All parts filmed'
-    : `Film ${needD.length === list.length ? everyPart : needD.length === toFilm ? toFilm === 1 ? 'the other part' : `the other ${toFilm} parts` : `${needD.length} of ${list.length}`}${needD.length === toFilm && toFilm < list.length ? '' : ' parts'}${film.sharp ? needD.length === 1 ? ' as a draft' : ' as drafts' : ''} (${cost('draft', needD)})`;
+    : `Film ${needD.length === list.length ? everyPart : `${needD.length} of ${list.length}`} parts${film.sharp ? needD.length === 1 ? ' as a draft' : ' as drafts' : ''} (${cost('draft', needD)})`;
   $('drafts').disabled = !(needD.length || again) || !heroReady || (again ? list : needD).some(t => waiting(t).length || tooLong(t));
   $('drafts').onclick = () => make('draft', (again ? list : needD).map(t => t.id));
-  $('finals').textContent = !needQ.length ? 'Make 1080p' : one ? `Make it 1080p (${cost('final', needQ)})`
+  $('finals').textContent = !needQ.length ? 'Make 1080p' : alone ? `Make it 1080p (${cost('final', needQ)})`
     : `Make ${needQ.length === list.length ? everyPart : `${needQ.length} of ${list.length}`} parts 1080p (${cost('final', needQ)})`;
   $('finals').disabled = !needQ.length;
   $('finals').hidden = !film.sharp && !needQ.length;
   $('compare').hidden = clips().length < 2;
   $('finals').onclick = () => make('final', needQ.map(t => t.id));
-  $('join').hidden = one;
-  const joinable = list.length && list.every(t => has('draft:' + t.id) && !busy(t));
-  $('join').disabled = !joinable || working('film');
   $('drafts').className = heroReady && needD.length ? 'main' : '';
-  $('join').className = joinable && !needD.length && !working('film') && !usable('film') ? 'main' : '';
-
-  const f = asset('film');
-  if (!one && f.status && (f.mode === S.mode || !f.file)) {
-    if (!$('filmFrame')) $('film').replaceChildren(el('div', {className: 'film'}, el('div', {id: 'filmFrame'}), el('div', {}, el('div', {id: 'filmSide'}), el('div', {id: 'filmVersions', className: 'versions'}))));
-    paintVersions($('filmVersions'), 'film', working('film'));
-    fill($('filmFrame'), ['film'], 'No film yet');
-    $('filmSide').replaceChildren(el('h2', {textContent: p.title || 'Your film'}),
-      el('p', {className: f.error ? 'err' : 'note', textContent: f.error || (f.outdated ? 'Something changed since this was joined. Join again to update it.' : f.quality || '')}),
-      ...(f.file ? [el('a', {className: 'button', href: '/media/' + f.file, download: (p.title || 'film') + '.mp4', textContent: 'Download'})] : []));
-  } else $('film').replaceChildren();
+  paintCutting(one);
   paintQuestions();
   paintOpening();
   paintClothes();
@@ -674,65 +638,170 @@ $('compare').onclick = () => {
 };
 $('playBoth').onclick = () => { for (const v of $('compareBox').querySelectorAll('video')) { v.currentTime = 0; v.play(); } };
 $('compareBox').onclose = () => { for (const v of $('compareBox').querySelectorAll('video')) { v.pause(); v.removeAttribute('src'); v.load(); } };
-// Film from other videos of the series, in place of a scene.
-async function useClip(s, clip, seconds, over = false) {
+
+// ---------- putting the film together ----------
+const mmss = n => `${Math.floor((n + .05) / 60)}:${(Math.floor((n + .05) % 60) + '').padStart(2, '0')}`;
+let undo = [], undoFor = '', editBusy = false;
+const rowsNow = () => JSON.parse(JSON.stringify(S.timeline.filter(x => !x.recap)));
+// Where each piece begins in the finished film.
+const begins = () => { let at = 0; return S.timeline.map(x => (at += x.seconds) - x.seconds); };
+async function edit(rows, remember = true) {
+  if (editBusy) return;
+  const before = S.edited ? rowsNow() : null, mine = S.id;
+  if (undoFor !== mine) { undo = []; undoFor = mine; }
+  editBusy = true; $('editErr').textContent = ''; paint();
   if (timer) save();
   await saving;
-  open(await post('/api/clip', {scene: s.id, clip, seconds, over}));
-  $('scene-' + s.id)?.scrollIntoView({block: 'center'});
+  try { take(await post('/api/edit', {edit: rows}, mine)); if (remember) undo.push(before); return true; }
+  catch (e) { $('editErr').textContent = e.message; return e.message; }
+  finally { editBusy = false; $('pieces').dataset.now = ''; paint(); }
 }
-async function pickFootage(s) {
-  const box = $('clipBox'), pick = $('clipPick'), video = $('clipVideo'), from = $('clipFrom'), long = $('clipLong');
+function pieceRow(x, i) {
+  const at = begins()[i], n = S.timeline.slice(0, i).filter(y => !y.recap).length, rows = () => rowsNow();
+  const change = f => { const all = rows(); f(all[n], all); edit(all); };
+  const field = (label, value, set, min = 0) => { const e = el('input', {type: 'number', step: .1, min, value: +value.toFixed(2), onchange: () => { if (e.value !== '') set(+e.value); }}); return el('label', {}, label, e); };
+  const video = x.file && x.ready ? el('video', {src: `/media/${x.file}#t=${x.start.toFixed(2)}`, muted: true, playsInline: true, preload: 'metadata'}) : el('div', {className: 'none'});
+  const last = i === S.timeline.length - 1;
+  const row = el('div', {className: 'piece', id: 'piece-' + x.id}, video, el('div', {},
+    el('h3', {textContent: `${mmss(at)}–${mmss(at + x.seconds)}  ${x.name}`}),
+    ...(!x.file ? [el('p', {className: 'note', textContent: 'Not filmed yet. It comes here as soon as it is.'})] : []),
+    ...(x.recap ? [el('p', {className: 'note', textContent: 'The recap of the previous episode. Change it under “About the video”.'})] : x.file ? [
+      field('From second', x.start, v => change(r => { r.seconds = Math.max(.3, r.start + r.seconds - v); r.start = v; })),
+      field('to', x.start + x.seconds, v => change(r => { r.seconds = Math.max(.3, v - r.start); }), .3)] : []),
+    ...(x.over ? [el('div', {className: 'over'}, el('p', {}, `While this talk goes on, viewers see “${x.over.name}” from ${mmss(at + x.over.at)} to ${mmss(at + Math.min(x.seconds, x.over.at + x.over.seconds))}.`),
+      field('Begins after', x.over.at, v => change(r => { r.over.at = v; })), field('Length', x.over.seconds, v => change(r => { r.over.seconds = v; }), .3),
+      el('button', {textContent: 'Choose another clip', onclick: () => pickFootage({kind: 'over', n, clip: x.over})}), el('button', {textContent: 'Take the clip out', onclick: () => change(r => { r.over = null; })}))] : []),
+    el('div', {}, ...(x.file ? [el('button', {textContent: 'Play from here', onclick: () => { const v = $('filmFrame').querySelector('video'); if (v) { v.currentTime = at + .01; v.play(); v.scrollIntoView({block: 'nearest', behavior: 'smooth'}); } }})] : []),
+      ...(x.recap ? [] : [el('button', {textContent: 'Move up', disabled: !n, onclick: () => change((r, all) => all.splice(n - 1, 0, all.splice(n, 1)[0]))}),
+        el('button', {textContent: 'Move down', disabled: last, onclick: () => change((r, all) => all.splice(n + 1, 0, all.splice(n, 1)[0]))}),
+        el('button', {textContent: 'Take out', disabled: rowsNow().length < 2, onclick: () => change((r, all) => all.splice(n, 1))})]))));
+  return row;
+}
+function paintCutting(one) {
+  const f = asset('film'), any = S.footage.length > 0, pieces = S.timeline, ready = pieces.every(x => x.ready), film = S.finished;
+  $('cutting').hidden = !any;
+  $('cutHint').textContent = !any ? 'As soon as something is filmed, you find it here.' : 'Play the film, stop where a flashback belongs, and press “Put a clip in here”. All of this is free, and the film joins itself after every change.';
+  if (!any) return;
+  const show = one ? 'draft:' + takes()[0].id : 'film', q = 'final:' + takes()[0].id;
+  fill($('filmFrame'), one ? usable(q) ? [q] : [show] : ['film'], ready ? 'Not joined yet' : 'Some parts are not filmed yet');
+  const video = $('filmFrame').querySelector('video');
+  if (video) video.ontimeupdate = () => mark(video);
+  const stale = !one && f.file && f.outdated, busy = working('film') || editBusy;
+  // While the film is older than the pieces, its times are not the times of the pieces.
+  $('putIn').disabled = $('cutHere').disabled = busy || !video || stale || !ready;
+  mark(video);
+  $('filmNote').className = f.error && !one ? 'err' : 'note';
+  $('filmNote').textContent = one ? 'One continuous take.' : f.error || (busy ? '' : !ready ? 'Film the missing parts, or take them out of the list.' : stale ? 'Something changed since this was joined.' : f.quality || '');
+  $('filmGet').hidden = one || busy || !f.file;
+  if (f.file) { $('filmGet').href = '/media/' + f.file; $('filmGet').download = (S.project.title || 'film') + '.mp4'; }
+  $('join').hidden = one || busy || !ready || (f.file && !f.outdated);
+  $('join').textContent = f.file ? 'Join again (free)' : 'Join the pieces (free)';
+  $('join').className = 'main';
+  if (S.assets.film) paintVersions($('filmVersions'), 'film', busy); else $('filmVersions').replaceChildren();
+  $('undoEdit').hidden = undoFor !== S.id || !undo.length;
+  $('asScript').hidden = !S.edited;
+  $('undoEdit').disabled = $('asScript').disabled = editBusy;
+  const now = JSON.stringify([S.id, pieces, editBusy]);
+  if ($('pieces').dataset.now !== now && !$('pieces').contains(document.activeElement?.matches?.('input') ? document.activeElement : null)) {
+    $('pieces').dataset.now = now;
+    $('pieces').replaceChildren(el('h2', {textContent: `The film in ${pieces.length === 1 ? 'one piece' : pieces.length + ' pieces'}, ${mmss(pieces.reduce((n, x) => n + x.seconds, 0))}`}), ...pieces.map(pieceRow));
+    if (editBusy) $('pieces').querySelectorAll('button,input').forEach(e => { e.disabled = true; });
+  }
+  const shots = JSON.stringify([S.id, S.footage, pieces.map(x => [x.file, x.over?.file])]);
+  if ($('shots').dataset.now !== shots) {
+    $('shots').dataset.now = shots;
+    const used = new Set(pieces.flatMap(x => [x.file, x.over?.file]));
+    $('shots').replaceChildren(...S.footage.map(v => el('div', {className: 'shot'}, el('video', {src: '/media/' + v.file, controls: true, playsInline: true, preload: 'metadata'}),
+      el('h3', {textContent: v.label}), el('p', {className: 'note', textContent: `${v.seconds} s, ${clock(v.made)}${used.has(v.file) ? '. In the film.' : ''}`}),
+      el('button', {textContent: 'Add to the end of the film', onclick: () => edit([...rowsNow(), {file: v.file, take: v.take, start: 0, seconds: v.seconds, name: v.label}])}))));
+  }
+}
+// The piece that is playing.
+function mark(video) {
+  const at = begins(), t = video?.currentTime || 0;
+  $('putIn').textContent = `Put a clip in here (${mmss(t)})`;
+  $('cutHere').textContent = `Cut here (${mmss(t)})`;
+  S.timeline.forEach((x, i) => $('piece-' + x.id)?.classList.toggle('playing', !!video && t > .05 && t >= at[i] && t < at[i] + x.seconds));
+}
+// {the piece at a moment of the film, its number without the recap, seconds into it}
+function moment() {
+  const t = $('filmFrame').querySelector('video').currentTime, at = begins();
+  let i = at.findLastIndex(x => x <= t + .001);
+  if (S.timeline[i].recap && S.timeline.length > i + 1) return {n: 0, into: 0};
+  return {n: i - (S.timeline[0].recap ? 1 : 0), into: Math.min(S.timeline[i].seconds, t - at[i])};
+}
+// Divides a piece in two. A clip that is shown over it goes along, whole or in two.
+function split(rows, n, into) {
+  const r = rows[n];
+  if (into < .3) return n;
+  if (r.seconds - into < .3) return n + 1;
+  const b = {...JSON.parse(JSON.stringify(r)), id: '', start: r.start + into, seconds: r.seconds - into}, o = r.over;
+  r.seconds = into;
+  if (o) {
+    const rest = o.at + o.seconds - into;
+    b.over = rest < .3 ? null : o.at >= into ? {...o, at: o.at - into} : {...o, at: 0, start: o.start + into - o.at, seconds: rest};
+    r.over = into - o.at < .3 ? null : {...o, seconds: Math.min(o.seconds, into - o.at)};
+  }
+  rows.splice(n + 1, 0, b);
+  return n + 1;
+}
+$('cutHere').onclick = () => { const {n, into} = moment(), rows = rowsNow(); split(rows, n, into); if (rows.length > rowsNow().length) edit(rows); };
+$('putIn').onclick = () => { $('filmFrame').querySelector('video').pause(); pickFootage({kind: 'here', ...moment()}); };
+$('otherFilm').onclick = () => pickFootage({kind: 'end'});
+$('undoEdit').onclick = async () => { const rows = undo.pop(); if (await edit(rows, false) !== true) undo.push(rows); paint(); };
+$('asScript').onclick = () => edit(null);
+$('join').onclick = () => make('film');
+// where = {kind: 'here', n, into} for a moment of the film, {kind: 'over', n, clip} to change a clip, {kind: 'end'}
+async function pickFootage(where) {
+  const box = $('clipBox'), pick = $('clipPick'), video = $('clipVideo'), from = $('clipFrom'), long = $('clipLong'), how = $('clipHow');
   if (timer) save();
   await saving;
   let list;
   try { list = (await post('/api/footage', {})).footage; } catch (e) { return show(e); }
+  if (where.kind === 'end') list = list.filter(v => !v.own);
   $('clipErr').textContent = list.length ? '' : 'No other video of this series has been filmed yet.';
-  $('clipFor').textContent = s.title;
-  // Offer the scene that has most words in common with this one, or what is used now.
-  const words = x => new Set(x.toLowerCase().match(/[\p{L}\d]{4,}/gu) || []), mine = words(s.title + ' ' + s.prompt);
-  const score = v => [...words(v.text)].filter(w => mine.has(w)).length / Math.sqrt(words(v.text).size + 5);
-  let first = list.reduce((a, v, n) => score(v) > score(list[a]) ? n : a, 0);
-  const used = s.clip || s.over;
-  if (used) first = Math.max(0, list.findLastIndex(v => v.file === used.file && v.text && v.start <= used.start + .5));
-  pick.replaceChildren(...[...new Set(list.map(v => v.video))].map(title => el('optgroup', {label: title || 'Untitled'}, ...list.flatMap((v, n) => v.video === title ? [el('option', {value: n, textContent: `${v.label} (${v.seconds} s)`})] : []))));
-  const load = () => { const v = list[pick.value]; if (video.getAttribute('src') !== '/media/' + v.file) video.src = '/media/' + v.file; from.value = v.start; long.value = v.text ? v.seconds : Math.min(v.seconds, s.seconds); if (how.value === 'over') asOver(); painted(); seek(); };
-  const seek = () => { stop = null; video.pause(); if (video.readyState) video.currentTime = +from.value; else video.onloadedmetadata = () => { video.currentTime = +from.value; }; };
+  $('clipTitle').textContent = where.kind === 'here' ? `Put a clip in at ${mmss($('filmFrame').querySelector('video').currentTime)}` : where.kind === 'over' ? 'Choose another clip' : 'Add film from another episode';
+  $('clipHowPart').hidden = where.kind !== 'here';
+  const groups = [...new Set(list.map(v => v.own ? '' : v.video))];
+  pick.replaceChildren(...groups.map(g => el('optgroup', {label: g || 'This episode'}, ...list.flatMap((v, n) => (v.own ? '' : v.video) === g ? [el('option', {value: n, textContent: `${v.label} (${Math.round(v.seconds)} s${v.own ? ', ' + clock(v.made) : ''})`})] : []))));
   let stop = null;
+  const seek = () => { stop = null; video.pause(); if (video.readyState) video.currentTime = +from.value; else video.onloadedmetadata = () => { video.currentTime = +from.value; }; };
+  // Over a talk, a clip leaves two seconds of the talk after it.
+  const room = () => how.value === 'over' && where.kind === 'here' ? Math.max(1, Math.min(8, rowsNow()[where.n].seconds - where.into - 2)) : 300;
+  const load = () => { const v = list[pick.value]; if (video.getAttribute('src') !== '/media/' + v.file) video.src = '/media/' + v.file; from.value = v.start; long.value = +Math.min(v.seconds, room()).toFixed(1); seek(); };
   pick.onchange = load;
+  how.onchange = () => { video.muted = how.value === 'over'; if (list.length) long.value = +Math.min(list[pick.value].seconds, room()).toFixed(1); };
   from.onchange = seek;
   video.ontimeupdate = () => { $('clipNow').textContent = video.currentTime.toFixed(1); if (stop != null && video.currentTime >= stop) { stop = null; video.pause(); } };
   $('clipHere').onclick = () => { from.value = video.currentTime.toFixed(1); };
   $('clipTry').onclick = () => { video.currentTime = +from.value; stop = +from.value + +long.value; video.play(); };
-  const how = $('clipHow'), begins = $('clipAt'), painted = () => {
-    const over = how.value === 'over';
-    $('clipAtPart').hidden = !over;
-    video.muted = over;
-    long.min = over ? 1 : 3;
-    $('clipNote').textContent = over ? `The scene is filmed as its own video, with all of its words (${s.seconds} seconds, ${money(Math.max(model(S.project.model).shortest, s.seconds) * model(S.project.model).draft)}). Viewers see the talk first, then the flashback without its sound while the voices go on, and the talk again at the end. You can move the flashback later for free.`
-      : 'The piece keeps its own picture and sound. Words from your text are not added.';
-    $('clipUse').textContent = over ? 'Use as a flashback' : 'Use this piece (free)';
-  };
-  // Leaves two seconds of talk before the flashback and two after it.
-  const asOver = () => { begins.value = 2; long.value = Math.max(1, Math.min(+long.value, s.seconds - 4)); };
-  how.value = s.over ? 'over' : 'own';
-  begins.value = s.over?.at ?? 2;
-  how.onchange = () => { if (how.value === 'over') asOver(); painted(); };
-  painted();
+  how.value = 'over';
+  video.muted = where.kind !== 'end';
+  $('clipUse').textContent = where.kind === 'over' ? 'Use this clip (free)' : 'Put it in (free)';
   $('clipUse').disabled = $('clipTry').disabled = $('clipHere').disabled = !list.length;
   $('clipUse').onclick = async () => {
-    const v = list[pick.value];
-    $('clipErr').textContent = '';
-    const over = how.value === 'over';
-    try { await useClip(s, {file: v.file, start: +from.value, from: v.video, ...(over ? {seconds: +long.value, at: +begins.value} : {})}, +long.value, over); box.close(); } catch (e) { $('clipErr').textContent = e.message; }
+    const v = list[pick.value], clip = {file: v.file, take: v.take || '', start: +from.value, seconds: +long.value, name: v.own ? v.label : v.video}, rows = rowsNow();
+    if (where.kind === 'over') rows[where.n].over = {...clip, at: where.clip.at};
+    else if (where.kind === 'end') rows.push(clip);
+    else if (how.value === 'over') {
+      if (rows[where.n].over) return void ($('clipErr').textContent = 'A clip is shown over this piece already. Cut the film first, or choose “with its own sound”.');
+      rows[where.n].over = {...clip, at: where.into};
+    } else rows.splice(split(rows, where.n, where.into), 0, clip);
+    const done = await edit(rows);
+    if (done === true) box.close(); else $('clipErr').textContent = done || '';
   };
   box.onclose = () => { video.pause(); video.removeAttribute('src'); video.load(); };
   if (list.length) {
-    pick.value = first; load();
-    if (used) { from.value = used.start; long.value = s.over ? s.over.seconds : s.seconds; painted(); seek(); }
+    // The clip that is there now, or else a take that is not in the film yet.
+    const used = S.timeline.map(x => x.file);
+    const unused = list.findIndex(v => v.own && !used.includes(v.file));
+    pick.value = Math.max(0, where.clip ? list.findIndex(v => v.file === where.clip.file) : unused >= 0 ? unused : list.findIndex(v => !v.own));
+    load();
+    if (where.clip) { from.value = where.clip.start; long.value = where.clip.seconds; seek(); }
   }
   box.showModal();
 }
+
 async function pickVersion(key, file) {
   $('message').textContent = '';
   if (timer) save();
@@ -1244,7 +1313,6 @@ $('heroBlock').onsubmit = async e => {
   try { const j = await post('/api/upload', chosen); pick(null); take(j); }
   catch (err) { uploadError = err.message; paint(); }
 };
-$('join').onclick = () => make('film');
 $('length').onchange = e => { S.project.length = +e.target.value; later(); };
 $('newVideo').onclick = () => create(false);
 $('copyVideo').onclick = () => create(true);

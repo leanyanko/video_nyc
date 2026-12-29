@@ -64,7 +64,7 @@ The video model films on from one picture that holds all reference pictures side
 The app finds where the action begins and starts the take there. New drafts are cut by themselves once the speech model for subtitles is
 there; for earlier ones press "Cut the opening pictures". You can set the start yourself or show the whole take again. It is free, the
 whole take is kept, and speech is never cut off: if somebody speaks early, the first picture waits for the words. Subtitles and the cover move along. After cutting a part
-of a longer film, join the parts again.
+of a longer film, the parts are joined again.
 
 ## A whole scenario at once
 
@@ -92,12 +92,12 @@ keeps the main character, the look and the shape of the one you have open. "Some
   part, because two pictures of one person in one take get mixed up. If you choose the parts yourself, it asks you to do that.
 - **Recap.** "Begin with a recap" under "Start from the last picture of" plays the last seconds of the previous video first, for free. The picture
   for the model still goes to the first scene that is filmed.
-- **Existing film.** "Use existing film" in a scene shows a piece of another video of the series there, for example for a flashback. Choose the
-  scene, move the start if needed, and the app copies the piece for free, with its own sound. Only the other scenes are filmed.
-- **Flashbacks.** The same film can be laid over a talk: the scene is filmed as its own video, the voices go on, and for a while viewers see the
-  flashback instead. When it begins and how long it is are plain numbers that can be changed for free after filming.
-- **One place, several scenes.** "Film in one take with" in a scene lets it share a take with an earlier scene, although others are shown
-  between them. A bar before and after a flashback is filmed in one go and stays the same bar. The app then cuts the take at the real cuts.
+- **One room, one take.** Scenes in the same room are filmed in one go, also when a flashback in other clothes comes between them. The
+  flashback is filmed apart, and the app cuts it in at the right place.
+- **Flashbacks and other cuts.** "Put the film together" shows the pieces of the film in order, and everything that was filmed for the
+  video, older takes too. Stop the film at a moment and press "Put a clip in here". The talk can go on while the clip is seen, or the film
+  waits and the clip plays with its own sound. Pieces can be moved, shortened, divided and taken out. All of it is free and can be undone,
+  and the film joins itself after each change.
 - **The next episode in the same setup.** "Next episode from the last picture" makes a new video that goes on where the open one ends: same
   room, places and clothes. Any video can also start from another one under "About the video", and from an earlier moment if the last picture
   is dark or blurred. The model gets the picture as a guide for the first shot, so expect a close match rather than the same frame.
