@@ -44,18 +44,57 @@ button:disabled{opacity:.45;cursor:default}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.row label{margin:0 0 12px}.row .grow{flex:1;min-width:180px}
 .note{font-size:14px;color:var(--soft)}.err{color:var(--bad);font-size:14px;margin:8px 0;overflow-wrap:anywhere}
 .film{display:grid;grid-template-columns:minmax(0,300px) 1fr;gap:20px;padding:20px 0}
+.versions{margin-top:10px}.versions p{margin:0 0 6px}.versions button{display:block;width:100%;text-align:left;font-size:14px;padding:6px 10px;margin:0 0 6px}.versions button[aria-pressed=true]{border-color:var(--go);box-shadow:inset 0 0 0 1px var(--go)}.versions small{display:block;color:var(--soft)}
+.api{border-top:1px solid var(--line);padding:14px 0}.api h3{display:flex;gap:10px;align-items:baseline;font-size:16px;margin:0 0 4px}.api h3 span{font-size:14px;font-weight:400}.api .saved{color:var(--go)}.api p{margin:0 0 8px}.api p:empty{display:none}
+.api .use{color:var(--ink);font-size:16px;margin-bottom:8px}.api input[type=radio]{display:inline;width:18px;height:18px;margin:0 8px 0 0;vertical-align:-3px;accent-color:var(--go)}.keyRow{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.keyRow input{flex:1;min-width:200px;margin:0}
+.series{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-bottom:16px}.series label{margin:0;min-width:220px}
+.shelf{margin-bottom:24px}.shelf summary{cursor:pointer}.shelf summary h2{display:inline}
+.angles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.angles span{position:relative;width:56px;height:56px}.angles img{width:100%;height:100%;object-fit:cover;border-radius:4px}.card .angles button{position:absolute;top:-6px;right:-6px;margin:0;padding:0;width:22px;height:22px;border-radius:50%;line-height:1}
+.who{min-width:0;contain:inline-size}.who .one{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:30px}.who .one label{margin:0;min-width:130px}.who .one select{font-size:14px;width:100%;flex:1 1 200px;max-width:100%;min-width:0}.who .one img{width:32px;height:42px;object-fit:cover;object-position:top;border-radius:4px}
+.things label{display:inline-block;margin:0 16px 4px 0;color:var(--ink)}
+.wear{padding-bottom:12px}.wear label{margin-bottom:8px}.wear .new{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:start}.wear .new img{width:100%;border-radius:6px;display:block}.wear button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}.wear p{margin:0 0 8px}
+.saved{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.saved span{position:relative;width:64px}.wear .saved button{margin:0;padding:0;border-radius:6px;overflow:hidden;display:block}.wear .saved img{width:62px;height:84px;object-fit:cover;object-position:top;display:block}.wear .saved .x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;line-height:1}
+.start{margin:8px 0}.start label{margin:0 0 6px}.start input{display:inline-block;width:80px;margin:0 0 0 8px;padding:5px 8px}.start p{margin:4px 0 0}
+.tag{font-size:14px;color:var(--go);margin:0 0 8px}
+.ask{border-color:var(--taxi);border-width:2px;margin-bottom:24px}.ask .one{display:grid;grid-template-columns:1fr;gap:10px;padding:14px 0;border-top:1px solid var(--line)}.ask .one.seen{grid-template-columns:84px 1fr}.ask .one h3{margin:0 0 4px;font-size:16px}.ask .one>img{width:84px;border-radius:6px}.ask label{margin:8px 0}.ask button{margin:0 6px 6px 0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;margin:12px 0}
+.card{border:1px solid var(--line);border-radius:8px;padding:12px}.card .frame{aspect-ratio:4/3;margin-bottom:10px}.card .frame img{object-fit:contain}.card label{margin-bottom:8px}.card textarea{min-height:60px}.card button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}
+.finish{display:grid;gap:20px;margin:12px 0 32px;align-items:start}
+.pair{display:grid;grid-template-columns:200px 1fr;gap:20px}.pair .button{margin-top:10px}
+#lines{max-height:330px;overflow:auto;margin-bottom:8px;padding:4px}
+.line{display:grid;grid-template-columns:72px 72px 1fr auto;gap:6px;margin-bottom:6px}.line input{margin:0;padding:6px 8px}.line input[type=number]{appearance:textfield;-moz-appearance:textfield}.line button{padding:4px 10px}
+.posts{display:grid;grid-template-columns:1fr 1fr;gap:28px}.posts h3{font-size:16px;margin:4px 0 10px}.posts label{margin-bottom:4px}
+.field{margin-bottom:14px}.under{display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:14px;color:var(--soft)}.under .over{color:var(--bad)}.under button{padding:4px 12px;font-size:14px}
+#ideas button{display:block;width:100%;text-align:left;margin-bottom:6px}
+input[type=range]{padding:0;accent-color:var(--go)}
 dialog{width:min(640px,92vw);border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:24px}
 dialog::backdrop{background:#0008}
-@media(max-width:760px){.heroGrid{grid-template-columns:110px 1fr;gap:14px}.setup,.film{grid-template-columns:1fr}.take{grid-template-columns:1fr}.take>div:first-child{position:static}.take .frame{max-width:240px}}
+@media(max-width:760px){.posts{grid-template-columns:1fr}.pair{grid-template-columns:1fr}.pair .frame{max-width:240px}.heroGrid{grid-template-columns:110px 1fr;gap:14px}.setup,.film{grid-template-columns:1fr}.take{grid-template-columns:1fr}.take>div:first-child{position:static}.take .frame{max-width:240px}}
 </style>
 <header>
   <h1>One Minute</h1>
   <span class="mode" id="mode"></span>
-  <button id="openScript">Paste a script</button>
-  <button id="openKey">Video service</button>
+  <button id="openScript">Add a scenario</button>
+  <button id="openKey">API settings</button>
 </header>
 <main>
-  <nav class="videos" aria-label="Your videos"><span id="videos"></span><button id="newVideo">+ New video</button><button id="copyVideo">Copy this one</button></nav>
+  <div class="series"><label>Series<select id="seriesPick"></select></label><button id="newSeries">+ New series</button></div>
+  <section class="block ask" id="ask" hidden>
+    <h2>New people in “<span id="askTitle"></span>”</h2>
+    <p class="note">Tell the app who will appear again. People you keep are shared by the series, so they look the same in every video.</p>
+    <div id="questions"></div><p class="err" id="askErr" role="alert"></p>
+  </section>
+  <details class="block shelf" id="shelf">
+    <summary><h2>Shared by this series</h2> <span class="note" id="shelfCount"></span></summary>
+    <p class="note">People, places and things that every video of this series can use. A scene uses a place that you choose for it, and everyone and everything that is named in it.</p>
+    <label>Name of the series<input id="seriesTitle" maxlength="80"></label>
+    <label>End screen of every video, shown for 3 seconds after it. Leave it empty for none.<textarea id="seriesEnding" rows="2" maxlength="160"></textarea></label>
+    <div class="cards" id="library"></div>
+    <div class="blockEnd"><span class="err" id="libraryErr" role="alert"></span>
+      <button id="addPerson">Add a person</button><button id="addPlaces">Add pictures of places</button><button id="addThings">Add a thing, such as a bag</button>
+      <input type="file" id="thingFile" accept="image/*" hidden><input type="file" id="placeFiles" accept="image/*" multiple hidden><input type="file" id="itemFile" accept="image/*" multiple hidden><input type="file" id="askFile" accept="image/*" hidden><input type="file" id="wearFile" accept="image/*" hidden></div>
+  </details>
+  <nav class="videos" aria-label="Videos of this series"><span id="videos"></span><button id="newVideo">+ New video</button><button id="copyVideo">Copy this one</button></nav>
   <section class="setup">
     <form class="block" id="heroBlock">
       <h2>1. Main character</h2>
@@ -67,8 +106,10 @@ dialog::backdrop{background:#0008}
             <legend>Where the character comes from</legend>
             <label class="choice"><input type="radio" name="source" value="make"><span><b>Make one for me</b><small id="makeCost"></small></span></label>
             <label class="choice"><input type="radio" name="source" value="own"><span><b>Use my own picture</b><small>Free</small></span></label>
+            <label class="choice" id="fromSeries"><input type="radio" name="source" value="series"><span><b>Someone from this series</b><small>Free</small></span></label>
           </fieldset>
           <div id="ownPart"><button type="button" id="ownHero">Choose a picture</button><input type="file" id="heroFile" accept="image/*" hidden> <span class="note" id="ownName"></span><img id="ownPreview" alt="The picture you chose" hidden></div>
+          <label id="leadPart">Who<select id="leadPick"></select></label>
           <label><span id="heroLabel"></span><textarea data-p="character" rows="4"></textarea></label>
         </div>
       </div>
@@ -84,33 +125,98 @@ dialog::backdrop{background:#0008}
       </div>
       <p class="note" id="splitNote"></p>
       <label>Shape<select data-p="aspect"><option value="9:16">Vertical 9:16</option><option value="16:9">Wide 16:9</option></select></label>
+      <fieldset id="clothes"><legend>Clothes in this video. Leave empty for no change.</legend><div id="worn"></div><p class="err" id="wornErr" role="alert"></p></fieldset>
     </div>
   </section>
+  <section><!-- the buttons stay in sight only while this section is -->
   <h2>2. Film the scenes</h2>
   <nav class="clock" id="clock" aria-label="Scenes by length"></nav>
   <div class="total" id="total"></div>
   <div class="steps">
     <button id="drafts"></button><button id="finals"></button><button id="join">Join the parts into one video</button>
     <span class="note" id="locked">Generate the main character first.</span>
+    <span class="note" id="unanswered"></span>
+    <span class="note" id="undecided"></span>
     <span class="err" id="message" role="alert"></span>
   </div>
   <section id="film"></section>
   <section id="scenes"></section>
   <button id="add">Add a scene</button>
+  </section>
+  <h2 style="margin-top:32px">3. Subtitles, end screen, cover picture and post</h2>
+  <p class="note" id="finishNote"></p>
+  <section class="finish" id="finish" hidden>
+    <div class="block">
+      <h2>English subtitles</h2>
+      <p class="note" id="subHint"></p>
+      <div class="pair">
+        <div><div id="subFrame"></div><a class="button" id="subGet" hidden>Download</a></div>
+        <div>
+          <label>End caption, shown for the last 3 seconds (optional)<input data-p="caption" maxlength="120"></label>
+          <div id="linesPart"><div class="line note"><span>From, s</span><span>To, s</span><span>Text</span></div><div id="lines"></div><button id="addLine">Add a line</button></div>
+        </div>
+      </div>
+      <div class="blockEnd"><span class="err" id="subErr" role="alert"></span><button id="makeSubs"></button></div>
+    </div>
+    <div class="block">
+      <h2>End screen</h2>
+      <p class="note" id="endHint"></p>
+      <div class="pair">
+        <div><div id="endFrame"></div><a class="button" id="endGet" hidden>Download</a></div>
+        <div>
+          <label>For this video<select id="endUse"><option value="series">The same as the whole series</option><option value="own">Another text</option><option value="none">No end screen</option></select></label>
+          <p class="note" id="endSeries"></p>
+          <label id="endOwn">Text. The first line is large.<textarea id="endText" rows="3" maxlength="160"></textarea></label>
+        </div>
+      </div>
+      <div class="blockEnd"><span class="err" id="endErr" role="alert"></span><button id="endAgain">Try again</button></div>
+    </div>
+    <div class="block">
+      <h2>Cover picture</h2>
+      <p class="note">For Instagram Reels and YouTube. It is free and changes as you type.</p>
+      <div class="pair">
+        <div><div id="coverFrame"></div><a class="button" id="coverGet" hidden>Download</a></div>
+        <div>
+          <label>Text on the picture<textarea id="coverText" rows="3" maxlength="120"></textarea></label>
+          <label>Moment from the video, <span id="coverWhen"></span><input type="range" id="coverAt" min="0" step="0.1"></label>
+          <label>Place of the text<select id="coverPlace"><option value="bottom">Bottom</option><option value="top">Top</option></select></label>
+          <div id="ideas"></div>
+          <p class="note" id="ideasNote"></p>
+        </div>
+      </div>
+      <div class="blockEnd"><span class="err" id="coverErr" role="alert"></span><button id="suggest"></button></div>
+    </div>
+    <div class="block">
+      <h2>Texts for your post</h2>
+      <p class="note" id="postHint"></p>
+      <div class="posts" id="posts">
+        <div><h3>Instagram</h3>
+          <div class="field"><label>Caption with hashtags<textarea data-post="instagram" rows="11"></textarea></label></div></div>
+        <div><h3>YouTube</h3>
+          <div class="field"><label>Title<input data-post="title"></label></div>
+          <div class="field"><label>Description<textarea data-post="description" rows="6"></textarea></label></div>
+          <div class="field"><label>Tags<textarea data-post="tags" rows="3"></textarea></label></div></div>
+      </div>
+      <p class="note">Both platforms ask you to say so when a realistic video is made with AI. Look for that setting when you upload.</p>
+      <div class="blockEnd"><span class="err" id="postErr" role="alert"></span><button id="oldPost">Bring back the previous texts</button><button id="writePost"></button></div>
+    </div>
+  </section>
 </main>
+<dialog id="payBox"><form method="dialog"><h2>Make it 1080p?</h2><p id="payText"></p>
+  <div class="blockEnd"><button value="no" autofocus>Cancel</button><button value="yes" class="main" id="payYes"></button></div></form></dialog>
 <dialog id="scriptBox"><form method="dialog">
-  <h2>Paste a script</h2>
-  <p class="note">Start each scene with “Scene 1 — Title”, then its time such as “0–8 seconds”, then what happens. This replaces the scenes of the video you have open. The length is taken from your scenes. For another video, press New video first.</p>
-  <textarea id="script" rows="12" aria-label="Script"></textarea><p class="err" id="scriptErr"></p>
-  <button class="main" id="useScript" type="button">Use this script</button> <button>Cancel</button>
+  <h2>Add a scenario</h2>
+  <p class="note">Paste the whole text or open a file. If it has headings such as “Scene 1 — Title” or “00–06 sec — Kitchen”, those become the scenes. <span id="scriptHow"></span></p>
+  <button type="button" id="openFile">Open a file</button> <span class="note">Word (.docx) or text</span><input type="file" id="scriptFile" accept=".docx,.txt,.md,.fountain,text/plain" hidden>
+  <textarea id="script" rows="12" aria-label="Scenario"></textarea><p class="err" id="scriptErr" role="alert"></p>
+  <p class="note">A new video belongs to the same series and keeps the main character and the look of the one you have open.</p>
+  <button class="main" id="scriptNew" type="button">Make a new video</button> <button id="useScript" type="button">Replace the scenes of this video</button> <button>Cancel</button>
 </form></dialog>
 <dialog id="keyBox"><form method="dialog">
-  <h2>Video service</h2>
-  <p class="note">Without a key the app runs in practice mode and makes colored test video for free. With a key it makes real video and the service charges your account. Keys are saved only in this app's folder on this computer.</p>
-  <label>Service<select id="service"><option value="kling">Kling, direct</option><option value="fal">fal.ai</option></select></label>
-  <p class="note" id="serviceNote"></p>
-  <label>Key<input id="key" type="password" autocomplete="off"></label><p class="err" id="keyErr" role="alert"></p><p id="keyOk" role="status"></p>
-  <button class="main" id="saveKey" type="button">Save and check</button> <button id="dropKey" type="button">Remove key</button> <button>Close</button>
+  <h2>API settings</h2>
+  <p class="note">These keys work for all your videos. They are saved only in this app's folder on this computer. Without a key for the service that films, the app runs in practice mode and makes colored test video for free.</p>
+  <div id="apis"></div>
+  <button>Close</button>
 </form></dialog>
 <script>
 const $ = id => document.getElementById(id);
@@ -162,13 +268,17 @@ function open(j) {
   document.activeElement?.blur();
   $('message').textContent = '';
   pick(null);
-  choice(asset('character').own ? 'own' : 'make');
-  buildScenes(); paint();
+  choice(S.lead ? 'series' : asset('character').own ? 'own' : 'make');
+  buildScenes(); fillFinish(); paint();
 }
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes']) S[k] = j[k];
+  if (!endTimer && !endSaving) { S.ending = j.ending; S.ending_text = j.ending_text; S.all_series = j.all_series; }
+  if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
+    && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
+  if (!postTimer && !postSaving) S.post = j.post;
   paint();
 }
 let unsaved = 0;
@@ -184,9 +294,22 @@ function save() {
 }
 function later() { clearTimeout(timer); timer = setTimeout(save, 500); paint(); }
 function show(e) { $('message').textContent = e.message || e; }
+// 1080p is the most expensive step, so it takes a second press.
+function agreed(ids) {
+  const seconds = takes().filter(t => ids.includes(t.id)).reduce((n, t) => n + t.seconds, 0);
+  $('payText').textContent = `${seconds} seconds of “${S.project.title || 'Untitled'}” in 1080p cost ${money(seconds * S.prices.final)}. Once ordered, it usually can't be stopped.`;
+  $('payYes').textContent = `Pay ${money(seconds * S.prices.final)}`;
+  $('payBox').returnValue = '';
+  $('payBox').showModal();
+  return new Promise(done => { $('payBox').onclose = () => done($('payBox').returnValue === 'yes'); });
+}
 async function make(kind, ids) {
   $('message').textContent = '';
+  if (kind === 'final' && S.mode === 'real' && !await agreed(ids)) return;
   if (timer) save();
+  if (linesTimer) saveLines();
+  if (postTimer) savePost();
+  if (endTimer) saveEnding();
   await saving;
   if ($('message').textContent) return; // the edit was not saved, so don't spend money on the old text
   try { take(await post('/api/make', {kind, ids})); }
@@ -194,6 +317,10 @@ async function make(kind, ids) {
 }
 async function visit(id) {
   if (timer) save();
+  if (linesTimer) saveLines();
+  if (postTimer) savePost();
+  if (endTimer) saveEnding();
+  if (coverTimer) await drawCover();
   await saving;
   open(await (await fetch('/api/state?project=' + encodeURIComponent(id))).json());
 }
@@ -211,13 +338,31 @@ function fill(box, keys, empty) {
   if (box.dataset.now === now) return;
   box.dataset.now = now;
   box.className = shape();
-  if (busy) return box.replaceChildren(busy === 'film' ? 'Joining the parts…' : busy === 'character' ? 'Making the picture…' : 'Filming… this can take several minutes');
+  if (busy) return box.replaceChildren(busy === 'film' ? 'Joining the parts…' : busy === 'subtitles' ? 'Making subtitles…' : busy === 'ending' ? 'Adding the end screen…' : busy === 'character' ? 'Making the picture…' : 'Filming… this can take several minutes');
   if (!key) return box.replaceChildren(empty);
   const src = '/media/' + asset(key).file;
   box.replaceChildren(src.endsWith('mp4') ? el('video', {src, controls: true, playsInline: true, preload: 'metadata'}) : el('img', {src, alt: ''}));
 }
 
 const shapeOf = () => JSON.stringify([S.project.split, takes().map(t => t.scenes.map(s => s.id))]);
+// Where a filmed part starts. The model often opens with the reference pictures.
+function cutField(id) {
+  const at = el('input', {type: 'number', min: 0, max: 8, step: .1, id: 'ca-' + id, onchange: () => cutStart(id, +at.value)});
+  return el('div', {id: 'c-' + id, className: 'start', hidden: true}, el('label', {}, 'Starts at, in seconds', at),
+    el('button', {id: 'cb-' + id, onclick: () => cutStart(id, asset('draft:' + id).cut?.start ? 0 : null)}), el('p', {className: 'note', id: 'cn-' + id}));
+}
+let cutBusy = null, cutError = {};
+async function cutStart(id, at) {
+  if (cutBusy) return;
+  cutBusy = id; cutError = {}; paint();
+  const mine = S.id;
+  if (timer) save();
+  if (linesTimer) saveLines();
+  await saving;
+  try { const j = await post('/api/cut', {id, at}, mine); cutBusy = null; if (j.id === S.id) j.rev === S.rev ? take(j) : open(j); }
+  catch (e) { cutError[id] = e.message; }
+  cutBusy = null; paint();
+}
 function buildScenes() {
   const at = document.activeElement, spot = at?.dataset?.field, from = at?.selectionStart, to = at?.selectionEnd;
   const all = S.project.scenes;
@@ -227,7 +372,7 @@ function buildScenes() {
       el('a', {id: 'g-' + t.id, className: 'button', textContent: 'Download', hidden: true}),
       el('button', {id: 'd-' + t.id, onclick: () => make('draft', [t.id])}),
       el('button', {id: 'q-' + t.id, onclick: () => make('final', [t.id])}),
-      el('div', {className: 'note', id: 'n-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id})),
+      el('div', {className: 'note', id: 'n-' + t.id}), cutField(t.id), el('div', {className: 'note', id: 'r-' + t.id}), el('div', {className: 'versions', id: 'v-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id})),
     el('div', {}, ...t.scenes.map(s => {
       const i = all.indexOf(s);
       const bind = (e, prop, read) => { e.dataset.field = prop + s.id; e.oninput = () => { s[prop] = read(e); later(); }; return e; };
@@ -239,6 +384,10 @@ function buildScenes() {
           el('label', {className: 'grow'}, `Scene ${i + 1}`, bind(el('input', {value: s.title}), 'title', e => e.value)),
           el('label', {}, 'Length', bind(len, 'seconds', e => +e.value))),
         el('label', {}, 'What happens, what is said, how the camera moves', bind(el('textarea', {value: s.prompt, rows: 4}), 'prompt', e => e.value)),
+        el('div', {className: 'row'}, el('label', {className: 'grow', id: 'pl-' + s.id}, 'Place', bind(el('select'), 'place', e => e.value)),
+          el('span', {className: 'note grow', id: 'pp-' + s.id})),
+        el('fieldset', {className: 'things who', id: 'wh-' + s.id}),
+        el('fieldset', {className: 'things', id: 'th-' + s.id}),
         ...(i && S.project.split === 'manual' ? [el('label', {}, bind(el('input', {type: 'checkbox', checked: s.cut}), 'cut', e => e.checked), 'Start a new part here')] : []),
         el('div', {className: 'row'},
           el('button', {textContent: 'Move up', disabled: !i, onclick: () => move(-1)}),
@@ -252,7 +401,7 @@ function buildScenes() {
 function paint() {
   const p = S.project, list = takes();
   document.title = (p.title || 'Untitled') + ' · One Minute';
-  $('videos').replaceChildren(...S.projects.map(v => {
+  $('videos').replaceChildren(...S.projects.filter(v => v.series === S.series).map(v => {
     const a = el('a', {href: '#' + v.id, title: v.id === S.id ? p.title : v.title}, (v.id === S.id ? p.title : v.title) || 'Untitled');
     if (v.id === S.id) a.setAttribute('aria-current', 'page');
     if (v.busy || v.film) a.append(el('small', {textContent: v.busy ? 'working…' : 'joined'}));
@@ -263,18 +412,32 @@ function paint() {
   document.querySelectorAll('[data-p]').forEach(e => { if (e !== document.activeElement) e.value = p[e.dataset.p]; });
   const hero = asset('character'), heroReady = hero.file && (hero.own || hero.mode === S.mode) && !working('character');
   fill($('hero'), ['character'], 'No character yet');
-  const own = choice() === 'own';
+  const people = S.library.filter(a => a.key.startsWith('person') && pictured(a) && a.status !== 'working');
+  $('fromSeries').hidden = !people.length;
+  if (choice() === 'series' && !people.length) choice('make');
+  const own = choice() === 'own', series = choice() === 'series', whoNow = JSON.stringify([S.id, S.lead, people.map(a => [a.key, named(a)])]);
+  if ($('leadPick').dataset.now !== whoNow) {
+    const before = $('leadPick').value;
+    $('leadPick').replaceChildren(...people.map(a => el('option', {value: a.key, textContent: named(a)})));
+    $('leadPick').value = [S.lead, before].find(k => people.some(a => a.key === k)) || people[0]?.key || '';
+    $('leadPick').dataset.now = whoNow;
+  }
+  const lead = people.find(a => a.key === $('leadPick').value), same = lead && lead.key === S.lead, newer = same && lead.file !== hero.file;
+  $('leadPart').hidden = !series;
   $('makeCost').textContent = S.mode === 'practice' ? 'Free in practice mode' : `Paid, ${money(S.prices.character)}`;
   $('ownPart').hidden = !own;
-  $('heroLabel').textContent = own ? 'Describe the person in your picture' : 'Describe the character';
-  $('makeHero').textContent = `Generate (${own ? 'free' : money(S.prices.character)})`;
-  $('makeHero').disabled = working('character') || (own && !chosen);
+  $('heroLabel').textContent = own ? 'Describe the person in your picture' : series ? 'How they look in this video' : 'Describe the character';
+  $('makeHero').textContent = series ? (newer ? 'Use the new picture (free)' : same ? 'In use' : 'Use this person (free)') : `Generate (${own ? 'free' : money(S.prices.character)})`;
+  $('makeHero').disabled = working('character') || (own && !chosen) || (series && (!lead || (same && !newer)));
   $('makeHero').className = heroReady ? '' : 'main';
   $('heroHint').textContent = working('character') ? 'Making the character…' : heroReady ? 'Ready. The whole video uses this picture. Generating again replaces it, and drafts made with the old one will need to be filmed again.'
     : 'Start here. You can film the scenes only after the character is generated.';
   $('heroErr').textContent = uploadError || hero.error || '';
   $('locked').hidden = !!heroReady;
 
+  // People in a part whose outfit picture is being made or not approved yet.
+  const waiting = t => ['lead', ...new Set(t.scenes.flatMap(s => S.cast[s.id]?.people || []))].filter(k => S.wardrobe[k]?.undecided);
+  $('undecided').textContent = list.some(t => waiting(t).length) ? 'Look at the new outfit under “Clothes in this video” first: use it or remove it.' : '';
   const cost = (kind, ts) => money(ts.reduce((n, t) => n + t.seconds, 0) * S.prices[kind]);
   const busy = t => working('draft:' + t.id) || working('final:' + t.id);
   const has = k => asset(k).file && asset(k).mode === S.mode;
@@ -288,10 +451,25 @@ function paint() {
     if (!link.hidden) { link.href = '/media/' + shown.file; link.download = (p.title || 'video') + (one ? '' : ` part ${n + 1}`) + '.mp4'; }
     $('d-' + t.id).hidden = $('q-' + t.id).hidden = one; // the buttons above do the same
     $('d-' + t.id).textContent = `${has(d) ? 'Film this part again' : 'Film this part'} (${cost('draft', [t])})`;
-    $('d-' + t.id).disabled = busy(t) || !heroReady;
+    $('d-' + t.id).disabled = busy(t) || !heroReady || waiting(t).length > 0;
     $('q-' + t.id).textContent = `Make 1080p (${cost('final', [t])})`;
-    $('q-' + t.id).disabled = busy(t) || !has(d) || usable(q);
+    $('q-' + t.id).disabled = busy(t) || !has(d) || usable(q) || tooLate(asset(d));
     $('n-' + t.id).textContent = busy(t) ? '' : has(d) && !usable(d) ? 'This was filmed before your last change.' : usable(q) ? 'Showing 1080p.' : has(d) ? 'Showing the 480p draft.' : '';
+    const cut = asset(d).cut || {start: 0, sound: 0}, cutting = cutBusy === t.id;
+    $('c-' + t.id).hidden = busy(t) || !has(d);
+    if ($('ca-' + t.id) !== document.activeElement) $('ca-' + t.id).value = +cut.start.toFixed(2);
+    $('ca-' + t.id).disabled = $('cb-' + t.id).disabled = !!cutBusy;
+    $('cb-' + t.id).textContent = cut.start ? 'Show the whole take' : 'Cut the opening pictures (free)';
+    $('cn-' + t.id).textContent = cutting ? 'Cutting… the first time can take a few minutes, because the app may have to get its speech model.' : cutError[t.id]
+      || (cut.start ? `The first ${+cut.start.toFixed(1)} s are left out. The whole take is kept.` + (cut.start - cut.sound > .05 ? ' Somebody speaks early, so the first picture waits a moment for the words.' : '') : '');
+    $('cn-' + t.id).className = cutError[t.id] && !cutting ? 'err' : 'note';
+    const called = k => { const a = S.library.find(x => x.key === (k === 'lead' ? S.lead : k)); return a ? named(a) : 'Main character'; }, changed = S.changes[t.id] || [];
+    const n9 = S.pictures[t.id], left = n9 ? [...n9.missing, ...(n9.angles ? [n9.angles === 1 ? 'one other angle' : `${n9.angles} other angles`] : [])] : [];
+    $('r-' + t.id).textContent = !n9 || (n9.used < 2 && !changed.length) ? '' : `Sends ${n9.used} of ${n9.most} possible pictures to the model.` + (left.length ? ` No room for: ${left.join(', ')}.` : '')
+      + (n9.mixed.length ? ` ${n9.mixed.map(called).join(', ')}: more than one outfit in this part, which the model can mix up. Tick “Start a new part here” where the clothes change.` : '')
+      + (changed.length ? ` A new part starts here because ${changed.map(called).join(' and ')} changes clothes.` : '');
+    $('r-' + t.id).className = n9?.missing.length || n9?.mixed.length ? 'err' : 'note';
+    paintVersions($('v-' + t.id), d, busy(t));
     $('e-' + t.id).textContent = asset(q).error || asset(d).error || '';
   });
   const total = sum(), all = p.scenes;
@@ -299,10 +477,12 @@ function paint() {
   if ($('length') !== document.activeElement || $('length').options.length !== lengths.length)
     $('length').replaceChildren(...lengths.map(n => el('option', {value: n, textContent: `${n} seconds`, selected: n === p.length})));
   const [auto, manual] = document.querySelector('[data-p=split]').options;
-  auto.textContent = p.length > S.longest ? 'Split for best quality' : 'One continuous take';
+  const dressing = Object.keys(S.changes).length > 0;
+  auto.textContent = p.length > S.longest || dressing ? 'Split for best quality' : 'One continuous take';
   manual.textContent = 'I choose the parts';
   $('splitNote').textContent = p.split === 'manual' ? 'Tick “Start a new part here” on the scenes that should begin a part.'
-    : p.length > S.longest ? `The model films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.` : '';
+    : p.length > S.longest ? `The model films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.${dressing ? ' It also starts a new part where somebody changes clothes.' : ''}`
+    : dressing ? 'A new part starts where somebody changes clothes, so that the model gets only one picture of each person. The price does not change, because it is per second.' : '';
   const off = total !== p.length, text = !total ? 'Add a scene to start.'
     : one ? `${total} seconds, filmed in one continuous take.` : `${total} seconds, filmed in ${list.length} parts and then joined.`;
   $('total').replaceChildren(text, ...(total && off ? [` You chose ${p.length} seconds. `,
@@ -311,13 +491,13 @@ function paint() {
   $('clock').replaceChildren(...list.flatMap(t => t.scenes.map(s => { const a = el('a', {href: '#' + S.id, onclick: e => { e.preventDefault(); $('scene-' + s.id).scrollIntoView({behavior: 'smooth'}); }, textContent: s.title, title: `${s.title}, ${s.seconds} seconds`, className: usable('draft:' + t.id) ? 'ready' : ''}); a.style.flex = s.seconds + ' 1 0'; return a; })));
 
   const needD = list.filter(t => !usable('draft:' + t.id) && !busy(t));
-  const needQ = list.filter(t => usable('draft:' + t.id) && !usable('final:' + t.id) && !busy(t));
+  const needQ = list.filter(t => usable('draft:' + t.id) && !usable('final:' + t.id) && !busy(t) && !tooLate(asset('draft:' + t.id)));
   const everyPart = list.length === 2 ? 'both' : `all ${list.length}`;
   const again = one && !needD.length && !busy(list[0]);
   $('drafts').textContent = one ? `${again ? 'Film a new draft' : 'Film a draft'} (${cost('draft', list)})`
     : !needD.length ? 'All parts filmed as drafts'
     : `Film ${needD.length === list.length ? everyPart : `${needD.length} of ${list.length}`} parts as drafts (${cost('draft', needD)})`;
-  $('drafts').disabled = !(needD.length || again) || !heroReady;
+  $('drafts').disabled = !(needD.length || again) || !heroReady || (again ? list : needD).some(t => waiting(t).length);
   $('drafts').onclick = () => make('draft', (again ? list : needD).map(t => t.id));
   $('finals').textContent = !needQ.length ? 'Make 1080p' : one ? `Make it 1080p (${cost('final', needQ)})`
     : `Make ${needQ.length === list.length ? everyPart : `${needQ.length} of ${list.length}`} parts 1080p (${cost('final', needQ)})`;
@@ -331,12 +511,484 @@ function paint() {
 
   const f = asset('film');
   if (!one && f.status && (f.mode === S.mode || !f.file)) {
-    if (!$('filmFrame')) $('film').replaceChildren(el('div', {className: 'film'}, el('div', {id: 'filmFrame'}), el('div', {id: 'filmSide'})));
+    if (!$('filmFrame')) $('film').replaceChildren(el('div', {className: 'film'}, el('div', {id: 'filmFrame'}), el('div', {}, el('div', {id: 'filmSide'}), el('div', {id: 'filmVersions', className: 'versions'}))));
+    paintVersions($('filmVersions'), 'film', working('film'));
     fill($('filmFrame'), ['film'], 'No film yet');
     $('filmSide').replaceChildren(el('h2', {textContent: p.title || 'Your film'}),
       el('p', {className: f.error ? 'err' : 'note', textContent: f.error || (f.outdated ? 'Something changed since this was joined. Join again to update it.' : f.quality || '')}),
       ...(f.file ? [el('a', {className: 'button', href: '/media/' + f.file, download: (p.title || 'film') + '.mp4', textContent: 'Download'})] : []));
   } else $('film').replaceChildren();
+  paintQuestions();
+  paintClothes();
+  paintLibrary();
+  paintFinish(one);
+}
+
+// ---------- earlier versions ----------
+const clock = ms => new Date(ms).toLocaleString([], {...(new Date(ms).toDateString() === new Date().toDateString() ? {} : {month: 'short', day: 'numeric'}), hour: 'numeric', minute: '2-digit'});
+// Until when the service still turns a draft into 1080p.
+const tooLate = v => !v.again || (v.expires && v.expires < Date.now());
+function sharpNote(v) {
+  return v.sharp ? '1080p made' : tooLate(v) ? 'Too late for 1080p' : v.expires ? `1080p possible until ${clock(v.expires)}` : '1080p possible';
+}
+function paintVersions(box, key, busy) {
+  const list = asset(key).versions || [], film = key === 'film';
+  const now = JSON.stringify([key, busy, list, film || list.map(sharpNote)]);
+  if (box.dataset.now === now) return;
+  box.dataset.now = now;
+  if (!list.length || (film && list.length < 2)) return box.replaceChildren();
+  box.replaceChildren(el('p', {className: 'note', textContent: list.length > 1 ? 'All versions. Press one to use it.' : ''}),
+    ...list.map((v, n) => {
+      const b = el('button', {disabled: busy, onclick: () => v.current || pickVersion(key, v.file)}, `${n + 1}. ${clock(v.at)}, ${Math.round(v.seconds)} s`,
+        el('small', {textContent: film ? v.quality || '' : [v.scenes.length ? (v.scenes[0] === v.scenes[1] ? `Scene ${v.scenes[0]}` : `Scenes ${v.scenes[0]}–${v.scenes[1]}`) : 'From an earlier script', sharpNote(v)].join('. ')}));
+      b.setAttribute('aria-pressed', v.current);
+      return b;
+    }));
+}
+async function pickVersion(key, file) {
+  $('message').textContent = '';
+  if (timer) save();
+  await saving;
+  try { const j = await post('/api/choose', {key, file}); j.rev === S.rev ? take(j) : open(j); } catch (e) { show(e); }
+}
+
+// ---------- places and other people ----------
+const pictured = a => a.file && (a.own || a.mode === S.mode);
+const named = a => a.name.trim() || (a.key.startsWith('place') ? 'Unnamed place' : a.key.startsWith('thing') ? 'Unnamed thing' : 'Unnamed person');
+let itemTimer = {}, itemFor = null, itemAngle = false, titleTimer = null;
+async function change(body) {
+  $('libraryErr').textContent = '';
+  try { take(await post('/api/library', body)); } catch (e) { $('libraryErr').textContent = e.message; }
+}
+function editItem(a, prop, value) {
+  a[prop] = value;
+  clearTimeout(itemTimer[a.key]);
+  itemTimer[a.key] = setTimeout(() => { delete itemTimer[a.key]; change({action: 'edit', key: a.key, name: a.name, about: a.about, owner: a.owner}); }, 500);
+}
+async function sendPicture(key, file, angle) {
+  const r = await fetch('/api/library-picture?' + new URLSearchParams({project: S.id, key, ...(angle ? {angle: 1} : {}), name: file.name.replace(/\.[^.]*$/, '').replace(/[_-]+/g, ' ')}),
+    {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: file});
+  const j = await r.json();
+  if (!r.ok) throw Error(`${file.name}: ${j.error}`);
+  take(j);
+}
+async function sendPictures(key, files, angle) {
+  $('libraryErr').textContent = '';
+  for (const f of files) try { await sendPicture(key, f, angle); } catch (e) { $('libraryErr').textContent += e.message + ' '; }
+}
+function paintLibrary() {
+  const box = $('library'), typing = box.contains(document.activeElement) && document.activeElement.matches('input,textarea');
+  const now = JSON.stringify([S.library, S.mode, S.prices.character, S.lead]);
+  const count = (kind, one, many) => { const n = S.library.filter(a => a.key.startsWith(kind)).length; return `${n} ${n === 1 ? one : many}`; };
+  $('shelfCount').textContent = `${count('person', 'person', 'people')}, ${count('place', 'place', 'places')}, ${count('thing', 'thing', 'things')}`;
+  const seriesNow = JSON.stringify([S.all_series, S.series]);
+  if ($('seriesPick').dataset.now !== seriesNow) {
+    $('seriesPick').dataset.now = seriesNow;
+    $('seriesPick').replaceChildren(...S.all_series.map(x => el('option', {value: x.id, textContent: x.title, selected: x.id === S.series})));
+  }
+  if ($('seriesEnding') !== document.activeElement && !endTimer && !endSaving) $('seriesEnding').value = theSeries().ending;
+  if ($('seriesTitle') !== document.activeElement && !titleTimer) $('seriesTitle').value = theSeries().title;
+  if (box.dataset.now !== now && !typing && !Object.keys(itemTimer).length) {
+    box.dataset.now = now;
+    box.replaceChildren(...S.library.map(a => {
+      const person = a.key.startsWith('person'), thing = a.key.startsWith('thing'), busy = a.status === 'working';
+      return el('div', {className: 'card'},
+        el('div', {className: 'frame'}, busy ? 'Making the picture…' : pictured(a) ? el('img', {src: '/media/' + a.file, alt: ''}) : 'No picture yet'),
+        ...(a.more.length ? [el('div', {className: 'angles'}, ...a.more.map(f => el('span', {}, el('img', {src: '/media/' + f, alt: 'Another angle'}),
+          el('button', {textContent: '×', title: 'Remove this picture', ariaLabel: 'Remove this picture', onclick: () => change({action: 'remove-angle', key: a.key, file: f})}))))] : []),
+        ...(a.key === S.lead ? [el('p', {className: 'tag', textContent: 'Main character of this video'})] : a.only ? [el('p', {className: 'tag', textContent: 'Only in this video'})] : []),
+        el('label', {}, person || thing ? 'Name, as in the scenario' : 'Place', el('input', {value: a.name, maxLength: 60, oninput: e => editItem(a, 'name', e.target.value)})),
+        el('label', {}, person ? 'What they look like' : 'Details to keep (optional)', el('textarea', {value: a.about, rows: 2, maxLength: 1000, oninput: e => editItem(a, 'about', e.target.value)})),
+        ...(thing ? [el('label', {}, 'Belongs to', el('select', {onchange: e => { a.owner = e.target.value || null; e.target.blur(); change({action: 'edit', key: a.key, name: a.name, about: a.about, owner: a.owner}); }},
+          ...[['', 'Nobody in particular'], ...S.library.filter(x => x.key.startsWith('person')).map(x => [x.key, named(x)])].map(([value, textContent]) => el('option', {value, textContent, selected: value === (a.owner || '')}))))] : []),
+        ...(person ? [el('button', {textContent: `${pictured(a) ? 'Make again' : 'Make a picture'} (${money(S.prices.character)})`, disabled: busy,
+          onclick: async () => { clearTimeout(itemTimer[a.key]); delete itemTimer[a.key]; await change({action: 'edit', key: a.key, name: a.name, about: a.about}); if (!$('libraryErr').textContent) change({action: 'make', key: a.key}); }})] : []),
+        el('button', {textContent: pictured(a) ? 'Change picture' : 'Use my picture', disabled: busy, onclick: () => { itemFor = a.key; itemAngle = false; $('itemFile').multiple = false; $('itemFile').click(); }}),
+        ...(!person && pictured(a) && a.more.length < S.most_angles - 1 ? [el('button', {textContent: 'Add other angles', disabled: busy, onclick: () => { itemFor = a.key; itemAngle = true; $('itemFile').multiple = true; $('itemFile').click(); }})] : []),
+        ...(a.only ? [el('button', {textContent: 'Keep for the series', onclick: () => change({action: 'keep', key: a.key})})] : []),
+        el('button', {textContent: 'Remove', disabled: busy, onclick: () => change({action: 'remove', key: a.key})}),
+        ...(person && a.stale && !busy ? [el('p', {className: 'note', textContent: 'You changed the text after this picture was made. The model follows the picture, so make it again.'})] : []),
+        ...(a.error ? [el('p', {className: 'err', textContent: a.error})] : []));
+    }));
+  }
+  const places = S.library.filter(a => a.key.startsWith('place')), byKey = Object.fromEntries(S.library.map(a => [a.key, a]));
+  const things = S.library.filter(a => a.key.startsWith('thing'));
+  for (const s of S.project.scenes) {
+    const label = $('pl-' + s.id), linked = S.cast[s.id] || {people: [], things: []};
+    if (!label) continue;
+    paintWho(s, linked, byKey);
+    const box = $('th-' + s.id), list = JSON.stringify(things.map(a => [a.key, named(a)]));
+    box.hidden = !things.length;
+    if (box.dataset.now !== list) {
+      box.dataset.now = list;
+      box.replaceChildren(el('legend', {textContent: 'Things in this scene. The app ticks those that the text mentions.'}), ...things.map(a => {
+        const tick = el('input', {type: 'checkbox', onchange: () => { s.things = {...s.things, [a.key]: tick.checked}; later(); }});
+        tick.dataset.thing = a.key;
+        return el('label', {}, tick, named(a));
+      }));
+    }
+    for (const tick of box.querySelectorAll('input')) tick.checked = s.things?.[tick.dataset.thing] ?? linked.things.includes(tick.dataset.thing);
+    const select = label.querySelector('select'), found = s.place === 'auto' && byKey[linked.place];
+    const options = [['', 'As described in the text'], ['auto', found ? `Automatic: ${named(found)}` : 'Automatic, by the scene title'], ...places.map(a => [a.key, named(a)])];
+    label.hidden = !places.length;
+    if (select.dataset.now !== JSON.stringify(options) && select !== document.activeElement) {
+      select.dataset.now = JSON.stringify(options);
+      select.replaceChildren(...options.map(([value, textContent]) => el('option', {value, textContent})));
+    }
+    if (select !== document.activeElement) select.value = byKey[s.place] || s.place === 'auto' ? s.place : '';
+    const bare = [linked.place, ...linked.people].map(k => byKey[k]).filter(a => a && !pictured(a));
+    $('pp-' + s.id).textContent = [
+      bare.length ? `${bare.map(named).join(', ')}: no picture yet, so the model will invent the look.` : ''].join(' ');
+  }
+}
+// Who is in a scene, and what they wear there if it differs from the rest of the video.
+function paintWho(s, linked, byKey) {
+  const box = $('wh-' + s.id), people = S.library.filter(a => a.key.startsWith('person') && a.key !== S.lead);
+  const short = x => x.length > 60 ? x.slice(0, 57) + '…' : x;
+  const rows = [['lead', byKey[S.lead] ? named(byKey[S.lead]) : 'Main character'], ...people.map(a => [a.key, named(a)])].map(([who, name]) => {
+    const here = s.people?.[who] ?? (linked.present || []).includes(who), w = S.wardrobe[who], text = S.project.clothes?.[who] || '';
+    if (!here || !w?.avatar) return {who, name, here, options: []};
+    const used = w.outfits.find(a => a.key === w.used), saved = w.outfits.filter(a => a.ok && a.ready && a !== used);
+    const options = [['', text ? 'As in the whole video: ' + short(text) : 'As in the whole video: the clothes of the avatar'],
+      ...saved.map(a => [a.key, short(a.about)]), ...(text ? [['avatar', 'The clothes of the avatar']] : [])];
+    const now = options.some(([k]) => k === s.wears?.[who]) ? s.wears[who] : '';
+    return {who, name, here, options, now, file: now && now !== 'avatar' ? saved.find(a => a.key === now).file : now ? w.avatar : used?.file || w.avatar};
+  });
+  const now = JSON.stringify(rows);
+  if (box.dataset.now === now) return;
+  const spot = box.contains(document.activeElement) ? document.activeElement.dataset.spot : null;
+  box.dataset.now = now;
+  box.replaceChildren(el('legend', {textContent: 'Who is in this scene, and what they wear'}), ...rows.map(x => {
+    const tick = el('input', {type: 'checkbox', checked: x.here, onchange: () => { s.people = {...s.people, [x.who]: tick.checked}; later(); }});
+    tick.dataset.spot = 'tick ' + x.who;
+    const pick = el('select', {ariaLabel: `What ${x.name} wears in this scene`, onchange: () => {
+      s.wears = {...s.wears, [x.who]: pick.value};
+      if (!pick.value) delete s.wears[x.who];
+      later();
+    }}, ...x.options.map(([value, textContent]) => el('option', {value, textContent, selected: value === x.now})));
+    pick.dataset.spot = 'pick ' + x.who;
+    return el('div', {className: 'one'}, el('label', {}, tick, x.name), ...(x.options.length ? [el('img', {src: '/media/' + x.file, alt: ''})] : []), ...(x.options.length > 1 ? [pick] : []));
+  }));
+  if (spot) [...box.querySelectorAll('[data-spot]')].find(e => e.dataset.spot === spot)?.focus({preventScroll: true});
+}
+$('addPerson').onclick = () => change({action: 'add', kind: 'person'});
+$('addPlaces').onclick = () => $('placeFiles').click();
+$('addThings').onclick = () => $('thingFile').click();
+$('thingFile').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; const before = S.library.length; await sendPictures('thing', files);
+  if (S.library.length > before) { const name = $('library').lastChild.querySelector('input'); name.focus(); name.select(); } }; // the file name is rarely the right name
+$('placeFiles').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; await sendPictures('place', files); };
+$('itemFile').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; await sendPictures(itemFor, files, itemAngle); };
+$('shelf').open = localStorage.shelf !== 'closed';
+$('shelf').ontoggle = () => { localStorage.shelf = $('shelf').open ? 'open' : 'closed'; };
+$('seriesPick').onchange = e => {
+  const first = S.projects.find(v => v.series === e.target.value);
+  if (first) visit(first.id);
+};
+$('newSeries').onclick = async () => {
+  if (timer) save();
+  await saving;
+  try { open(await post('/api/series', {new: true})); $('shelf').open = true; $('seriesTitle').focus(); $('seriesTitle').select(); } catch (e) { $('libraryErr').textContent = e.message; }
+};
+$('seriesTitle').oninput = e => {
+  const id = S.id, title = e.target.value;
+  clearTimeout(titleTimer);
+  titleTimer = setTimeout(async () => { titleTimer = null; try { take(await post('/api/series', {title}, id)); } catch (err) { $('libraryErr').textContent = err.message; } }, 500);
+};
+
+// ---------- people the app does not know yet ----------
+// What somebody wears in this video only. Their avatar in the series stays as it is.
+function paintClothes() {
+  const byKey = Object.fromEntries(S.library.map(a => [a.key, a])), others = [...new Set(Object.values(S.cast).flatMap(c => c.people))].filter(k => byKey[k]);
+  const lead = byKey[S.lead], who = [['lead', lead ? named(lead) : 'Main character'], ...others.map(k => [k, named(byKey[k])])];
+  const now = JSON.stringify([S.id, who]);
+  if ($('worn').dataset.now !== now) {
+    $('worn').dataset.now = now;
+    $('worn').replaceChildren(...who.map(([key, name]) => {
+      const field = el('input', {maxLength: 400, placeholder: key === 'lead' ? 'As described for the main character' : 'As in the picture', oninput: () => { S.project.clothes = {...S.project.clothes, [key]: field.value}; later(); }});
+      field.dataset.wears = key;
+      const box = el('div');
+      box.dataset.outfits = key;
+      return el('div', {className: 'wear'}, el('label', {}, name, field), box);
+    }));
+  }
+  for (const box of $('worn').querySelectorAll('[data-outfits]')) paintOutfits(box, box.dataset.outfits);
+  for (const f of $('worn').querySelectorAll('input')) if (f !== document.activeElement) f.value = S.project.clothes?.[f.dataset.wears] || '';
+}
+async function outfit(body) {
+  $('wornErr').textContent = '';
+  if (timer) save();
+  await saving;
+  try { const j = await post('/api/outfit', body); j.rev === S.rev ? take(j) : open(j); } catch (e) { $('wornErr').textContent = e.message; }
+}
+let wearFor = null;
+$('wearFile').onchange = async e => {
+  const file = e.target.files[0], who = wearFor;
+  e.target.value = '';
+  $('wornErr').textContent = '';
+  if (timer) save();
+  await saving;
+  try {
+    const r = await fetch('/api/outfit-picture?' + new URLSearchParams({project: S.id, who}), {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: file}), j = await r.json();
+    if (!r.ok) throw Error(j.error);
+    take(j);
+  } catch (err) { $('wornErr').textContent = err.message; }
+};
+const plain = x => (x || '').toLowerCase().split(/\s+/).filter(Boolean).join(' ').replace(/\.+$/, '');
+// A picture of the same person in the clothes of this video. It is filmed with only after the user approved it.
+function paintOutfits(box, who) {
+  const w = S.wardrobe[who] || {avatar: false, outfits: []}, text = S.project.clothes?.[who] || '';
+  const now = JSON.stringify([w, plain(text), S.mode, S.prices.outfit]);
+  if (box.dataset.now === now) return;
+  box.dataset.now = now;
+  const here = w.outfits.filter(a => text && plain(a.about) === plain(text)), used = here.find(a => a.key === w.used);
+  const fresh = here.find(a => !a.ok), known = here.filter(a => a.ok && a.ready && !a.hidden).at(-1), show = fresh || used || known;
+  const button = (textContent, body, className = '') => el('button', {type: 'button', textContent, className, onclick: e => { e.target.disabled = true; outfit({who, ...body}); }});
+  const again = () => button(`${show ? 'Make again' : 'Make a picture in these clothes'} (${money(S.prices.outfit)})`, {action: 'make'}, show ? '' : 'main');
+  const mine = () => el('button', {type: 'button', textContent: 'Use my picture (free)', onclick: () => { wearFor = who; $('wearFile').click(); }});
+  const parts = [];
+  if (!text) { /* nothing to make */ }
+  else if (!w.avatar) parts.push(el('p', {className: 'note', textContent: 'With a picture of this person, the app can also make one in these clothes.'}));
+  else if (!show) parts.push(el('p', {className: 'note', textContent: 'Best before filming: the same person in these clothes, made from their avatar. Without it the model only gets your words.'}), again(), mine());
+  else if (show.status === 'working') parts.push(el('p', {className: 'note', textContent: 'Making the picture…'}));
+  else if (!show.ready) parts.push(el('p', {className: 'err', textContent: show.error || 'This picture was not made.'}), again(), mine());
+  else parts.push(el('div', {className: 'new'}, el('a', {href: '/media/' + show.file, target: '_blank', title: 'Open the whole picture'}, el('img', {src: '/media/' + show.file, alt: 'The person in these clothes'})), el('div', {},
+    el('p', {className: show === used ? 'tag' : '', textContent: show === used ? 'This video is filmed with this picture.' : show.ok ? 'You approved this picture before.' : 'Is it the same person, in the right clothes?'}),
+    ...(show.error ? [el('p', {className: 'err', textContent: show.error})] : []),
+    ...(show === used ? [] : [button('Use in the whole video', {action: 'use', key: show.key}, 'main'), button('Keep for some scenes', {action: 'keep', key: show.key})]), again(), mine(),
+    ...(show.ok ? [] : [button('Remove', {action: 'remove', key: show.key})]))));
+  const others = w.outfits.filter(a => a.ok && a.ready && !a.hidden && a !== show);
+  if (others.length) parts.push(el('p', {className: 'note', textContent: 'Saved outfits, free to use. Press one for the whole video, or choose it in a scene below.'}), el('div', {className: 'saved'}, ...others.map(a => el('span', {},
+    el('button', {type: 'button', title: a.about, ariaLabel: 'Wear: ' + a.about, onclick: () => outfit({who, action: 'use', key: a.key})}, el('img', {src: '/media/' + a.file, alt: ''})),
+    ...(a.key === w.used || a.scenes ? [] : [el('button', {type: 'button', className: 'x', textContent: '×', title: 'Remove from the saved outfits', ariaLabel: 'Remove from the saved outfits', onclick: () => outfit({who, action: 'remove', key: a.key})})])))));
+  box.replaceChildren(...parts);
+}
+let askFor = null;
+async function reply(body) {
+  $('askErr').textContent = '';
+  if (timer) save();
+  await saving;
+  try { take(await post('/api/answer', body)); return true; } catch (e) { $('askErr').textContent = e.message; }
+}
+function paintQuestions() {
+  $('ask').hidden = !S.questions.length;
+  const names = S.questions.filter(q => !q.lead).map(q => q.name);
+  $('unanswered').textContent = names.length ? `${names.join(', ')}: answer the questions at the top first, or the model will invent how they look.` : '';
+  $('askTitle').textContent = S.project.title || 'Untitled video';
+  const now = JSON.stringify([S.id, S.questions, S.mode, S.prices.character]);
+  if ($('questions').dataset.now === now) return;
+  $('questions').dataset.now = now;
+  const typed = Object.fromEntries([...$('questions').querySelectorAll('[data-who]')].map(e => [e.dataset.who, e.value]));
+  $('questions').replaceChildren(...S.questions.map(q => {
+    const who = S.id + q.name, field = el(q.lead ? 'input' : 'textarea', q.lead ? {maxLength: 60, placeholder: 'Main character'} : {rows: 3, maxLength: 1000, placeholder: 'Age, hair, build, clothes'});
+    field.dataset.who = who;
+    field.value = typed[who] ?? q.about ?? '';
+    const button = (textContent, onclick, className = '') => el('button', {textContent, onclick, className});
+    const words = q.lead ? [el('h3', {textContent: 'Will this main character appear in other videos of this series?'}),
+      el('label', {}, 'Name (optional)', field),
+      button('Yes, keep them for the series', async () => { if (await reply({name: '', answer: 'again', called: field.value})) { choice('series'); paint(); } }, 'main'), button('No, only in this video', () => reply({name: '', answer: 'once'}))]
+    : [el('h3', {textContent: `${q.name} is not in this series yet. Will they appear again?`}),
+      ...(q.earlier ? [el('p', {className: 'note', textContent: `They were in “${q.earlier}”, where you said it was only for that video.`})] : []),
+      el('label', {}, 'How they look', field),
+      ...(q.file ? [button('Yes, keep this picture', () => reply({name: q.name, answer: 'again', about: field.value}), 'main')] : []),
+      button(`Yes, make an avatar (${money(S.prices.character)})`, () => reply({name: q.name, answer: 'avatar', about: field.value}), q.file ? '' : 'main'),
+      button('Yes, use my picture', () => { askFor = {name: q.name, field}; $('askFile').click(); }),
+      button('No, only in this video', () => reply({name: q.name, answer: 'once', about: field.value})),
+      button('This is the main character', () => reply({name: q.name, answer: 'main'})),
+      button('Not a person', () => reply({name: q.name, answer: 'nobody'}))];
+    return el('div', {className: 'one' + (q.file ? ' seen' : '')}, ...(q.file ? [el('img', {src: '/media/' + q.file, alt: ''})] : []), el('div', {}, ...words));
+  }));
+}
+$('askFile').onchange = async e => {
+  const file = e.target.files[0], {name, field} = askFor;
+  e.target.value = '';
+  if (!file || !await reply({name, answer: 'again', about: field.value})) return;
+  await sendPictures(S.library.find(a => a.name.toLowerCase() === name.toLowerCase()).key, [file]);
+  $('askErr').textContent = $('libraryErr').textContent;
+};
+
+// ---------- subtitles and cover ----------
+let linesTimer, linesSaving = 0, coverTimer, coverBusy = false, coverError = '';
+function saveLines() {
+  clearTimeout(linesTimer); linesTimer = null;
+  const mine = S;
+  linesSaving++;
+  saving = saving.then(() => post('/api/lines', {lines: mine.lines}, mine.id)).then(take).catch(show).finally(() => linesSaving--);
+}
+function linesChanged() { clearTimeout(linesTimer); linesTimer = setTimeout(saveLines, 500); paint(); }
+function buildLines() {
+  $('lines').dataset.now = JSON.stringify(S.lines);
+  const field = (x, prop, props) => el('input', {...props, value: x[prop], ariaLabel: prop,
+    oninput: e => { x[prop] = prop === 'text' ? e.target.value : +e.target.value; $('lines').dataset.now = JSON.stringify(S.lines); linesChanged(); }});
+  $('lines').replaceChildren(...S.lines.map((x, i) => el('div', {className: 'line'},
+    field(x, 'start', {type: 'number', step: .1, min: 0}), field(x, 'end', {type: 'number', step: .1, min: 0}), field(x, 'text', {maxLength: 200}),
+    el('button', {textContent: '×', title: 'Remove this line', ariaLabel: 'Remove this line', onclick: () => { S.lines.splice(i, 1); buildLines(); linesChanged(); }}))));
+}
+$('addLine').onclick = () => {
+  const start = S.lines.length ? S.lines.at(-1).end : 0;
+  S.lines.push({start, end: +(start + 2).toFixed(2), text: ''}); buildLines(); $('lines').lastChild.children[2].focus(); linesChanged();
+};
+$('makeSubs').onclick = () => make('subtitles');
+
+// Put the saved cover settings into the fields. Only when a video is opened, so typing is never overwritten.
+function fillFinish() {
+  clearTimeout(coverTimer); coverTimer = null; coverError = '';
+  $('coverText').value = S.cover.text;
+  $('coverPlace').value = S.cover.place;
+  $('coverAt').max = S.finished ? S.finished.seconds : 60;
+  $('coverAt').value = S.cover.at;
+  buildLines();
+}
+function coverChanged() { clearTimeout(coverTimer); coverTimer = setTimeout(drawCover, 400); paint(); }
+async function drawCover() {
+  coverTimer = null;
+  if (coverBusy) return coverChanged(); // one at a time; the last wish wins
+  const mine = S;
+  coverBusy = true;
+  try { take(await post('/api/cover', {text: $('coverText').value, at: +$('coverAt').value, place: $('coverPlace').value}, mine.id)); coverError = ''; }
+  catch (e) { coverError = e.message; }
+  coverBusy = false;
+  paint();
+}
+for (const id of ['coverText', 'coverAt', 'coverPlace']) $(id).oninput = coverChanged;
+$('suggest').onclick = () => S.claude ? make('ideas') : openSettings('anthropic');
+// ---------- end screen ----------
+let endTimer, endSaving = 0, endWish, endAsked = false;
+const theSeries = () => S.all_series.find(x => x.id === S.series);
+function endingChanged(body, wait) {
+  endWish = body;
+  clearTimeout(endTimer);
+  endTimer = setTimeout(saveEnding, wait);
+  paint();
+}
+function saveEnding() {
+  clearTimeout(endTimer); endTimer = null;
+  const mine = S, body = endWish;
+  endSaving++;
+  saving = saving.then(() => post('/api/ending', body, mine.id)).then(j => { endSaving--; take(j); }).catch(e => { endSaving--; show(e); });
+}
+$('seriesEnding').oninput = e => { theSeries().ending = e.target.value; endingChanged({use: 'whole series', text: e.target.value}, 500); };
+$('endText').oninput = e => { S.ending.text = e.target.value; endingChanged({...S.ending}, 500); };
+$('endUse').onchange = e => {
+  S.ending.use = e.target.value;
+  if (e.target.value === 'own' && !S.ending.text) S.ending.text = theSeries().ending;
+  endingChanged({...S.ending}, 0);
+};
+$('endAgain').onclick = () => make('ending');
+function paintEnding() {
+  const a = asset('ending'), busy = working('ending'), here = document.activeElement, on = !!S.ending_text;
+  for (const [id, value] of [['endUse', S.ending.use], ['endText', S.ending.text]]) if ($(id) !== here && $(id).value !== value) $(id).value = value;
+  $('endSeries').textContent = S.ending.use !== 'series' ? '' : on ? `“${S.ending_text.replace(/\s*\n\s*/g, ' / ')}” You can change it for all videos in “Shared by this series” at the top.` : 'The series has no text for it. You can write one in “Shared by this series” at the top.';
+  $('endOwn').hidden = S.ending.use !== 'own';
+  const due = on && (!a.file || a.mode !== S.mode || a.outdated);
+  $('endFrame').hidden = !on;
+  if (on) fill($('endFrame'), ['ending'], 'Not added yet');
+  download('endGet', a, 'to post');
+  if (!on || due || busy) $('endGet').hidden = true;
+  $('endErr').textContent = busy ? '' : a.error || '';
+  $('endAgain').hidden = busy || !on || !a.error;
+  const subs = asset('subtitles');
+  $('endHint').textContent = !on ? 'This video has no end screen.' : busy || due ? 'The app adds it by itself, for free. This can take a minute.'
+    : `Ready to post, ${subs.file && subs.mode === S.mode ? 'with your subtitles' : 'without subtitles. If you add them, the app makes this again'}. The video without the end screen is kept.`;
+  // Made by itself, like the cover: when it is missing, or when the video, the subtitles or the text changed.
+  const typing = here === $('endText') || here === $('seriesEnding');
+  if (due && !busy && !a.error && !typing && !endAsked && !endTimer && !endSaving && !working('subtitles') && !working('film')) {
+    endAsked = true;
+    post('/api/make', {kind: 'ending'}).then(take).catch(show).finally(() => { endAsked = false; });
+  }
+}
+
+// ---------- texts for the post ----------
+let postTimer, postSaving = 0;
+function savePost() {
+  clearTimeout(postTimer); postTimer = null;
+  const mine = S;
+  postSaving++;
+  saving = saving.then(() => post('/api/post', mine.post, mine.id)).then(j => { postSaving--; take(j); }).catch(e => { postSaving--; show(e); });
+}
+// YouTube counts a separator between tags, and quotation marks around a tag with spaces.
+const tagsLength = text => text.split(',').map(t => t.trim()).filter(Boolean).reduce((n, t, i) => n + t.length + (t.includes(' ') ? 2 : 0) + (i ? 1 : 0), 0);
+document.querySelectorAll('[data-post]').forEach(e => {
+  const name = e.dataset.post, count = el('span', {id: 'count-' + name}), copy = el('button', {textContent: 'Copy', ariaLabel: 'Copy ' + name});
+  e.closest('.field').append(el('div', {className: 'under'}, count, copy));
+  e.oninput = () => { S.post[name] = e.value; clearTimeout(postTimer); postTimer = setTimeout(savePost, 500); paint(); };
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(e.value); copy.textContent = 'Copied'; }
+    catch { e.select(); copy.textContent = 'Press ⌘C'; }
+    setTimeout(() => copy.textContent = 'Copy', 1500);
+  };
+});
+function paintPost() {
+  const busy = working('post'), any = Object.values(S.post).some(Boolean);
+  document.querySelectorAll('[data-post]').forEach(e => {
+    const name = e.dataset.post, value = S.post[name], most = S.post_limits[name];
+    if (e !== document.activeElement && e.value !== value) e.value = value;
+    e.disabled = busy;
+    const size = name === 'tags' ? tagsLength(value) : [...value].length, tags = (value.match(/(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/gu) || []).length;
+    const tooMany = name === 'instagram' && tags > S.post_limits.hashtags;
+    $('count-' + name).textContent = `${size} of ${most} characters` + (name === 'instagram' ? `, ${tags} of ${S.post_limits.hashtags} hashtags` : '');
+    $('count-' + name).className = size > most || tooMany ? 'over' : '';
+  });
+  $('postHint').textContent = busy ? 'Claude is writing…' : any ? 'Change anything you like. It is saved as you type.'
+    : 'Claude writes a caption for Instagram, and a title, description and tags for YouTube. Each platform gets its own text.';
+  if (!busy) $('postHint').textContent += ' Writing sends the script, the subtitles and the cover text to Anthropic.';
+  $('postErr').textContent = asset('post').error || '';
+  $('oldPost').hidden = !S.old_post || busy;
+  $('writePost').disabled = busy;
+  $('writePost').textContent = !S.claude ? 'Add an Anthropic key' : any ? 'Write new texts (a few cents)' : 'Write the texts (a few cents)';
+}
+$('writePost').onclick = () => { document.activeElement?.blur(); S.claude ? make('post') : openSettings('anthropic'); };
+$('oldPost').onclick = async () => {
+  if (postTimer) savePost();
+  if (endTimer) saveEnding();
+  await saving;
+  try { take(await post('/api/post', {back: true})); } catch (e) { show(e); }
+};
+
+function download(id, a, what) {
+  $(id).hidden = !a.file || a.mode !== S.mode;
+  if (a.file) { $(id).href = '/media/' + a.file; $(id).download = (S.project.title || 'video') + ' ' + what + a.file.slice(a.file.lastIndexOf('.')); }
+}
+function paintFinish(one) {
+  const ready = S.finished, film = asset('film');
+  $('finish').hidden = !ready;
+  $('finishNote').textContent = !ready ? `You can add these when your video is ${one ? 'filmed' : 'joined'}.`
+    : !one && film.outdated ? 'These are made from the joined video above. You changed something since it was joined, so join it again first if you want them on the new version.' : '';
+  if (!ready) return;
+  paintPost();
+  const subs = asset('subtitles'), busy = working('subtitles'), mine = subs.file && subs.mode === S.mode;
+  const known = ready.heard && (S.lines.length > 0 || !!S.project.caption.trim());
+  if ($('lines').dataset.now !== JSON.stringify(S.lines)) buildLines();
+  fill($('subFrame'), ['subtitles'], 'No subtitles yet');
+  download('subGet', subs, 'with subtitles');
+  $('linesPart').hidden = !known;
+  $('subHint').textContent = busy ? subs.progress || 'Working…'
+    : !known ? (S.mode === 'practice' ? 'In practice mode the text comes from your script.' : 'The app listens to your video on this computer, for free. The first time it downloads the speech model, about 480 MB.')
+    : mine && !subs.outdated ? 'Done. Correct the text or times below if something is wrong. Your video without subtitles is kept.'
+    : 'Press the button to put these lines on the video. Your video without subtitles is kept.';
+  $('subErr').textContent = subs.error || '';
+  $('makeSubs').textContent = !known ? 'Add subtitles (free)' : mine && !subs.outdated ? 'Subtitles are on the video' : 'Update the subtitles (free)';
+  $('makeSubs').disabled = busy || (known && mine && !subs.outdated);
+  $('makeSubs').className = $('makeSubs').disabled ? '' : 'main';
+
+  paintEnding();
+  const cover = asset('cover'), ideas = asset('ideas');
+  fill($('coverFrame'), ['cover'], 'Type a text or move the slider');
+  download('coverGet', cover, 'cover');
+  $('coverAt').max = ready.seconds;
+  $('coverWhen').textContent = (+$('coverAt').value).toFixed(1) + ' s';
+  $('coverErr').textContent = coverError || cover.error || ideas.error || '';
+  // Draw the first cover, or a new one after the video itself changed.
+  if ((!cover.file || cover.mode !== S.mode || cover.outdated) && !coverTimer && !coverBusy && !coverError) coverChanged();
+  $('suggest').disabled = working('ideas');
+  $('suggest').textContent = working('ideas') ? 'Claude is looking at the video…' : !S.claude ? 'Add an Anthropic key for text ideas' : ideas.ideas ? 'Suggest other texts' : 'Suggest texts with Claude';
+  $('ideasNote').textContent = (S.claude ? 'A few cents each time, billed by Anthropic.' : 'Optional.') + ' Sends the script, the subtitles and 12 still pictures from the video to Anthropic.';
+  const list = JSON.stringify(ideas.ideas || []);
+  if ($('ideas').dataset.now !== list) {
+    $('ideas').dataset.now = list;
+    $('ideas').replaceChildren(...(ideas.ideas || []).map(i => el('button', {textContent: i.text, onclick: () => {
+      $('coverText').value = i.text; $('coverAt').value = i.at; $('coverPlace').value = i.place; coverChanged();
+    }})));
+  }
 }
 
 document.querySelectorAll('[data-p]').forEach(e => e.oninput = () => { S.project[e.dataset.p] = e.value; later(); });
@@ -353,6 +1005,7 @@ function pick(file) {
   $('ownPreview').hidden = !file;
   if (file) $('ownPreview').src = URL.createObjectURL(file);
 }
+$('leadPick').onchange = () => paint();
 document.querySelectorAll('[name=source]').forEach(e => e.onchange = () => { uploadError = ''; paint(); });
 $('ownHero').onclick = () => $('heroFile').click();
 $('heroFile').onchange = e => { if (e.target.files[0]) pick(e.target.files[0]); e.target.value = ''; paint(); };
@@ -361,6 +1014,13 @@ $('heroBlock').onsubmit = async e => {
   if ($('makeHero').disabled) return;
   uploadError = '';
   if (choice() === 'make') return make('character');
+  if (choice() === 'series') {
+    if (timer) save();
+    await saving;
+    try { const j = await post('/api/lead', {key: $('leadPick').value}); j.rev === S.rev ? take(j) : open(j); }
+    catch (err) { uploadError = err.message; paint(); }
+    return;
+  }
   $('makeHero').disabled = true;
   try { const j = await post('/api/upload', chosen); pick(null); take(j); }
   catch (err) { uploadError = err.message; paint(); }
@@ -373,40 +1033,72 @@ addEventListener('hashchange', () => {
   const id = location.hash.slice(1);
   if (S && id !== S.id && S.projects.some(v => v.id === id)) visit(id);
 });
-$('add').onclick = () => { S.project.scenes.push({id: Math.random().toString(36).slice(2, 10), title: 'New scene', prompt: '', seconds: 8, cut: false}); buildScenes(); later(); };
-$('openScript').onclick = () => $('scriptBox').showModal();
-$('openKey').onclick = () => { $('service').value = S.service; explain(); $('keyOk').textContent = $('keyErr').textContent = ''; $('keyBox').showModal(); };
-$('service').onchange = () => { explain(); $('keyOk').textContent = $('keyErr').textContent = ''; };
-function explain() {
-  const kling = $('service').value === 'kling', saved = S.keys.includes($('service').value);
-  $('serviceNote').replaceChildren(kling
-    ? 'Kling opens 4.5 Preview to selected developers only. Before you add money, check that your account has it, because Kling does not refund balance. '
-    : 'Runs the same Kling 4.5 Preview model, billed through fal.ai. ',
-    el('a', {href: kling ? 'https://kling.ai/dev/api-key' : 'https://fal.ai/dashboard/keys', target: '_blank', rel: 'noopener', textContent: 'Get a key'}));
-  $('key').placeholder = saved ? 'A key is saved. Paste a new one to replace it.' : '';
-  $('dropKey').disabled = !saved;
+$('add').onclick = () => { S.project.scenes.push({id: Math.random().toString(36).slice(2, 10), title: 'New scene', prompt: '', seconds: 8, cut: false, place: 'auto'}); buildScenes(); later(); };
+$('openScript').onclick = () => {
+  $('scriptErr').textContent = '';
+  $('scriptHow').textContent = S.claude ? `Text without headings is split by Claude into scenes of ${S.project.length} seconds in total, for a few cents. That sends it to Anthropic.`
+    : `Text without headings becomes one scene for each paragraph, ${S.project.length} seconds in total. With an Anthropic key (API settings) Claude splits it more carefully.`;
+  if (S.claude) $('scriptHow').textContent += ' Claude also looks for new people in every scenario, for about a cent, so the scenes are sent to Anthropic.';
+  $('scriptBox').showModal();
+};
+$('openFile').onclick = () => $('scriptFile').click();
+$('scriptFile').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  $('scriptErr').textContent = '';
+  try { $('script').value = (await post('/api/read-file', file)).text; } catch (err) { $('scriptErr').textContent = err.message; }
+};
+// One row for each API the server knows (APIS in server.py).
+$('openKey').onclick = () => openSettings();
+function openSettings(id) {
+  buildApis();
+  $('keyBox').showModal();
+  if (id) $('key-' + id).focus();
 }
-$('useScript').onclick = async () => {
+function buildApis() {
+  $('apis').replaceChildren(...S.apis.map(a => {
+    const key = el('input', {id: 'key-' + a.id, type: 'password', autocomplete: 'off', placeholder: a.saved ? 'A key is saved. Paste a new one to replace it.' : 'Paste a key'});
+    const ok = el('p', {className: 'note', role: 'status'}), err = el('p', {className: 'err', role: 'alert'});
+    const send = async (button, path, body) => {
+      ok.textContent = err.textContent = '';
+      button.disabled = true;
+      if (path === '/api/key' && !body.remove) ok.textContent = 'Checking the key…';
+      try {
+        const j = await post(path, {service: a.id, ...body});
+        take(j);
+        const typed = Object.fromEntries(S.apis.map(x => [x.id, $('key-' + x.id).value]));
+        buildApis();
+        for (const x of S.apis) if (x.id !== a.id) $('key-' + x.id).value = typed[x.id];
+        $('api-' + a.id).querySelector('[role=status]').textContent = j.note || '';
+      } catch (e) { ok.textContent = ''; err.textContent = e.message; }
+      button.disabled = false;
+    };
+    const check = el('button', {type: 'button', textContent: 'Save and check', onclick: () => send(check, '/api/key', {key: key.value.trim()})});
+    const drop = el('button', {type: 'button', textContent: 'Remove key', hidden: !a.saved, onclick: () => send(drop, '/api/key', {remove: true})});
+    const use = el('input', {type: 'radio', name: 'filmWith', checked: S.service === a.id, onchange: () => send(use, '/api/film-with', {})});
+    key.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); check.click(); } };
+    return el('div', {className: 'api', id: 'api-' + a.id},
+      el('h3', {}, a.name, el('span', {className: a.saved ? 'saved' : 'note', textContent: a.saved ? 'Key saved' : 'No key'})),
+      el('p', {className: 'note'}, a.about + ' ', el('a', {href: a.url, target: '_blank', rel: 'noopener', textContent: 'Get a key'})),
+      ...(a.video ? [el('label', {className: 'use'}, use, 'Film with this service')] : []),
+      el('div', {className: 'keyRow'}, key, check, drop), ok, err);
+  }));
+}
+async function useScript(fresh) {
   if (timer) save();
   await saving;
-  try { open(await post('/api/script', {text: $('script').value})); $('scriptErr').textContent = ''; $('scriptBox').close(); }
+  $('scriptErr').textContent = '';
+  $('scriptNew').disabled = $('useScript').disabled = true;
+  $(fresh ? 'scriptNew' : 'useScript').textContent = 'Reading…';
+  try { open(await post('/api/script', {text: $('script').value, new: fresh})); $('script').value = ''; $('scriptBox').close(); scrollTo(0, 0); }
   catch (e) { $('scriptErr').textContent = e.message; }
-};
-async function setKey(key, remove) {
-  $('keyErr').textContent = '';
-  $('keyOk').textContent = remove ? '' : 'Checking the key…';
-  $('saveKey').disabled = true;
-  try {
-    const j = await post('/api/key', {service: $('service').value, key, remove});
-    take(j);
-    $('key').value = '';
-    explain();
-    $('keyOk').textContent = j.note || (remove ? 'Key removed.' : 'Key saved, but not checked. Stop the app, start it again, then press Save and check.');
-  } catch (e) { $('keyOk').textContent = ''; $('keyErr').textContent = e.message; }
-  $('saveKey').disabled = false;
+  $('scriptNew').disabled = $('useScript').disabled = false;
+  $('scriptNew').textContent = 'Make a new video';
+  $('useScript').textContent = 'Replace the scenes of this video';
 }
-$('saveKey').onclick = () => $('key').value.trim() || S.keys.includes($('service').value) ? setKey($('key').value) : ($('keyErr').textContent = 'Paste a key first.');
-$('dropKey').onclick = () => setKey('', true);
+$('scriptNew').onclick = () => useScript(true);
+$('useScript').onclick = () => useScript(false);
 (async function poll() {
   try {
     const before = S;

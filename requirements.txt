@@ -1,0 +1,5 @@
+imageio-ffmpeg
+numpy
+pillow>=10
+sherpa-onnx>=1.12
+anthropic
