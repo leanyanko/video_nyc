@@ -50,6 +50,7 @@ button:disabled{opacity:.45;cursor:default}
 .series{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-bottom:16px}.series label{margin:0;min-width:220px}
 .shelf{margin-bottom:24px}.shelf summary{cursor:pointer}.shelf summary h2{display:inline}
 .angles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.angles span{position:relative;width:56px;height:56px}.angles img{width:100%;height:100%;object-fit:cover;border-radius:4px}.card .angles button{position:absolute;top:-6px;right:-6px;margin:0;padding:0;width:22px;height:22px;border-radius:50%;line-height:1}
+.who{min-width:0;contain:inline-size}.who .one{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:30px}.who .one label{margin:0;min-width:130px}.who .one select{font-size:14px;width:100%;flex:1 1 200px;max-width:100%;min-width:0}.who .one img{width:32px;height:42px;object-fit:cover;object-position:top;border-radius:4px}
 .things label{display:inline-block;margin:0 16px 4px 0;color:var(--ink)}
 .wear{padding-bottom:12px}.wear label{margin-bottom:8px}.wear .new{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:start}.wear .new img{width:100%;border-radius:6px;display:block}.wear button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}.wear p{margin:0 0 8px}
 .saved{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.saved span{position:relative;width:64px}.wear .saved button{margin:0;padding:0;border-radius:6px;overflow:hidden;display:block}.wear .saved img{width:62px;height:84px;object-fit:cover;object-position:top;display:block}.wear .saved .x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;line-height:1}
@@ -91,7 +92,7 @@ dialog::backdrop{background:#0008}
     <div class="cards" id="library"></div>
     <div class="blockEnd"><span class="err" id="libraryErr" role="alert"></span>
       <button id="addPerson">Add a person</button><button id="addPlaces">Add pictures of places</button><button id="addThings">Add a thing, such as a bag</button>
-      <input type="file" id="thingFile" accept="image/*" hidden><input type="file" id="placeFiles" accept="image/*" multiple hidden><input type="file" id="itemFile" accept="image/*" multiple hidden><input type="file" id="askFile" accept="image/*" hidden></div>
+      <input type="file" id="thingFile" accept="image/*" hidden><input type="file" id="placeFiles" accept="image/*" multiple hidden><input type="file" id="itemFile" accept="image/*" multiple hidden><input type="file" id="askFile" accept="image/*" hidden><input type="file" id="wearFile" accept="image/*" hidden></div>
   </details>
   <nav class="videos" aria-label="Videos of this series"><span id="videos"></span><button id="newVideo">+ New video</button><button id="copyVideo">Copy this one</button></nav>
   <section class="setup">
@@ -273,7 +274,7 @@ function open(j) {
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes']) S[k] = j[k];
   if (!endTimer && !endSaving) { S.ending = j.ending; S.ending_text = j.ending_text; S.all_series = j.all_series; }
   if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
     && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
@@ -385,6 +386,7 @@ function buildScenes() {
         el('label', {}, 'What happens, what is said, how the camera moves', bind(el('textarea', {value: s.prompt, rows: 4}), 'prompt', e => e.value)),
         el('div', {className: 'row'}, el('label', {className: 'grow', id: 'pl-' + s.id}, 'Place', bind(el('select'), 'place', e => e.value)),
           el('span', {className: 'note grow', id: 'pp-' + s.id})),
+        el('fieldset', {className: 'things who', id: 'wh-' + s.id}),
         el('fieldset', {className: 'things', id: 'th-' + s.id}),
         ...(i && S.project.split === 'manual' ? [el('label', {}, bind(el('input', {type: 'checkbox', checked: s.cut}), 'cut', e => e.checked), 'Start a new part here')] : []),
         el('div', {className: 'row'},
@@ -461,9 +463,12 @@ function paint() {
     $('cn-' + t.id).textContent = cutting ? 'Cutting… the first time can take a few minutes, because the app may have to get its speech model.' : cutError[t.id]
       || (cut.start ? `The first ${+cut.start.toFixed(1)} s are left out. The whole take is kept.` + (cut.start - cut.sound > .05 ? ' Somebody speaks early, so the first picture waits a moment for the words.' : '') : '');
     $('cn-' + t.id).className = cutError[t.id] && !cutting ? 'err' : 'note';
+    const called = k => { const a = S.library.find(x => x.key === (k === 'lead' ? S.lead : k)); return a ? named(a) : 'Main character'; }, changed = S.changes[t.id] || [];
     const n9 = S.pictures[t.id], left = n9 ? [...n9.missing, ...(n9.angles ? [n9.angles === 1 ? 'one other angle' : `${n9.angles} other angles`] : [])] : [];
-    $('r-' + t.id).textContent = !n9 || n9.used < 2 ? '' : `Sends ${n9.used} of ${n9.most} possible pictures to the model.` + (left.length ? ` No room for: ${left.join(', ')}.` : '');
-    $('r-' + t.id).className = n9?.missing.length ? 'err' : 'note';
+    $('r-' + t.id).textContent = !n9 || (n9.used < 2 && !changed.length) ? '' : `Sends ${n9.used} of ${n9.most} possible pictures to the model.` + (left.length ? ` No room for: ${left.join(', ')}.` : '')
+      + (n9.mixed.length ? ` ${n9.mixed.map(called).join(', ')}: more than one outfit in this part, which the model can mix up. Tick “Start a new part here” where the clothes change.` : '')
+      + (changed.length ? ` A new part starts here because ${changed.map(called).join(' and ')} changes clothes.` : '');
+    $('r-' + t.id).className = n9?.missing.length || n9?.mixed.length ? 'err' : 'note';
     paintVersions($('v-' + t.id), d, busy(t));
     $('e-' + t.id).textContent = asset(q).error || asset(d).error || '';
   });
@@ -472,10 +477,12 @@ function paint() {
   if ($('length') !== document.activeElement || $('length').options.length !== lengths.length)
     $('length').replaceChildren(...lengths.map(n => el('option', {value: n, textContent: `${n} seconds`, selected: n === p.length})));
   const [auto, manual] = document.querySelector('[data-p=split]').options;
-  auto.textContent = p.length > S.longest ? 'Split for best quality' : 'One continuous take';
+  const dressing = Object.keys(S.changes).length > 0;
+  auto.textContent = p.length > S.longest || dressing ? 'Split for best quality' : 'One continuous take';
   manual.textContent = 'I choose the parts';
   $('splitNote').textContent = p.split === 'manual' ? 'Tick “Start a new part here” on the scenes that should begin a part.'
-    : p.length > S.longest ? `The model films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.` : '';
+    : p.length > S.longest ? `The model films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.${dressing ? ' It also starts a new part where somebody changes clothes.' : ''}`
+    : dressing ? 'A new part starts where somebody changes clothes, so that the model gets only one picture of each person. The price does not change, because it is per second.' : '';
   const off = total !== p.length, text = !total ? 'Add a scene to start.'
     : one ? `${total} seconds, filmed in one continuous take.` : `${total} seconds, filmed in ${list.length} parts and then joined.`;
   $('total').replaceChildren(text, ...(total && off ? [` You chose ${p.length} seconds. `,
@@ -609,6 +616,7 @@ function paintLibrary() {
   for (const s of S.project.scenes) {
     const label = $('pl-' + s.id), linked = S.cast[s.id] || {people: [], things: []};
     if (!label) continue;
+    paintWho(s, linked, byKey);
     const box = $('th-' + s.id), list = JSON.stringify(things.map(a => [a.key, named(a)]));
     box.hidden = !things.length;
     if (box.dataset.now !== list) {
@@ -629,9 +637,39 @@ function paintLibrary() {
     }
     if (select !== document.activeElement) select.value = byKey[s.place] || s.place === 'auto' ? s.place : '';
     const bare = [linked.place, ...linked.people].map(k => byKey[k]).filter(a => a && !pictured(a));
-    $('pp-' + s.id).textContent = [linked.people.length ? 'With ' + linked.people.filter(k => byKey[k]).map(k => named(byKey[k])).join(', ') + '.' : '',
+    $('pp-' + s.id).textContent = [
       bare.length ? `${bare.map(named).join(', ')}: no picture yet, so the model will invent the look.` : ''].join(' ');
   }
+}
+// Who is in a scene, and what they wear there if it differs from the rest of the video.
+function paintWho(s, linked, byKey) {
+  const box = $('wh-' + s.id), people = S.library.filter(a => a.key.startsWith('person') && a.key !== S.lead);
+  const short = x => x.length > 60 ? x.slice(0, 57) + '…' : x;
+  const rows = [['lead', byKey[S.lead] ? named(byKey[S.lead]) : 'Main character'], ...people.map(a => [a.key, named(a)])].map(([who, name]) => {
+    const here = s.people?.[who] ?? (linked.present || []).includes(who), w = S.wardrobe[who], text = S.project.clothes?.[who] || '';
+    if (!here || !w?.avatar) return {who, name, here, options: []};
+    const used = w.outfits.find(a => a.key === w.used), saved = w.outfits.filter(a => a.ok && a.ready && a !== used);
+    const options = [['', text ? 'As in the whole video: ' + short(text) : 'As in the whole video: the clothes of the avatar'],
+      ...saved.map(a => [a.key, short(a.about)]), ...(text ? [['avatar', 'The clothes of the avatar']] : [])];
+    const now = options.some(([k]) => k === s.wears?.[who]) ? s.wears[who] : '';
+    return {who, name, here, options, now, file: now && now !== 'avatar' ? saved.find(a => a.key === now).file : now ? w.avatar : used?.file || w.avatar};
+  });
+  const now = JSON.stringify(rows);
+  if (box.dataset.now === now) return;
+  const spot = box.contains(document.activeElement) ? document.activeElement.dataset.spot : null;
+  box.dataset.now = now;
+  box.replaceChildren(el('legend', {textContent: 'Who is in this scene, and what they wear'}), ...rows.map(x => {
+    const tick = el('input', {type: 'checkbox', checked: x.here, onchange: () => { s.people = {...s.people, [x.who]: tick.checked}; later(); }});
+    tick.dataset.spot = 'tick ' + x.who;
+    const pick = el('select', {ariaLabel: `What ${x.name} wears in this scene`, onchange: () => {
+      s.wears = {...s.wears, [x.who]: pick.value};
+      if (!pick.value) delete s.wears[x.who];
+      later();
+    }}, ...x.options.map(([value, textContent]) => el('option', {value, textContent, selected: value === x.now})));
+    pick.dataset.spot = 'pick ' + x.who;
+    return el('div', {className: 'one'}, el('label', {}, tick, x.name), ...(x.options.length ? [el('img', {src: '/media/' + x.file, alt: ''})] : []), ...(x.options.length > 1 ? [pick] : []));
+  }));
+  if (spot) [...box.querySelectorAll('[data-spot]')].find(e => e.dataset.spot === spot)?.focus({preventScroll: true});
 }
 $('addPerson').onclick = () => change({action: 'add', kind: 'person'});
 $('addPlaces').onclick = () => $('placeFiles').click();
@@ -682,6 +720,19 @@ async function outfit(body) {
   await saving;
   try { const j = await post('/api/outfit', body); j.rev === S.rev ? take(j) : open(j); } catch (e) { $('wornErr').textContent = e.message; }
 }
+let wearFor = null;
+$('wearFile').onchange = async e => {
+  const file = e.target.files[0], who = wearFor;
+  e.target.value = '';
+  $('wornErr').textContent = '';
+  if (timer) save();
+  await saving;
+  try {
+    const r = await fetch('/api/outfit-picture?' + new URLSearchParams({project: S.id, who}), {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: file}), j = await r.json();
+    if (!r.ok) throw Error(j.error);
+    take(j);
+  } catch (err) { $('wornErr').textContent = err.message; }
+};
 const plain = x => (x || '').toLowerCase().split(/\s+/).filter(Boolean).join(' ').replace(/\.+$/, '');
 // A picture of the same person in the clothes of this video. It is filmed with only after the user approved it.
 function paintOutfits(box, who) {
@@ -690,24 +741,25 @@ function paintOutfits(box, who) {
   if (box.dataset.now === now) return;
   box.dataset.now = now;
   const here = w.outfits.filter(a => text && plain(a.about) === plain(text)), used = here.find(a => a.key === w.used);
-  const fresh = here.find(a => !a.ok), known = here.filter(a => a.ok && a.ready).at(-1), show = fresh || used || known;
+  const fresh = here.find(a => !a.ok), known = here.filter(a => a.ok && a.ready && !a.hidden).at(-1), show = fresh || used || known;
   const button = (textContent, body, className = '') => el('button', {type: 'button', textContent, className, onclick: e => { e.target.disabled = true; outfit({who, ...body}); }});
   const again = () => button(`${show ? 'Make again' : 'Make a picture in these clothes'} (${money(S.prices.outfit)})`, {action: 'make'}, show ? '' : 'main');
+  const mine = () => el('button', {type: 'button', textContent: 'Use my picture (free)', onclick: () => { wearFor = who; $('wearFile').click(); }});
   const parts = [];
   if (!text) { /* nothing to make */ }
   else if (!w.avatar) parts.push(el('p', {className: 'note', textContent: 'With a picture of this person, the app can also make one in these clothes.'}));
-  else if (!show) parts.push(el('p', {className: 'note', textContent: 'Best before filming: the same person in these clothes, made from their avatar. Without it the model only gets your words.'}), again());
+  else if (!show) parts.push(el('p', {className: 'note', textContent: 'Best before filming: the same person in these clothes, made from their avatar. Without it the model only gets your words.'}), again(), mine());
   else if (show.status === 'working') parts.push(el('p', {className: 'note', textContent: 'Making the picture…'}));
-  else if (!show.ready) parts.push(el('p', {className: 'err', textContent: show.error || 'This picture was not made.'}), again());
+  else if (!show.ready) parts.push(el('p', {className: 'err', textContent: show.error || 'This picture was not made.'}), again(), mine());
   else parts.push(el('div', {className: 'new'}, el('a', {href: '/media/' + show.file, target: '_blank', title: 'Open the whole picture'}, el('img', {src: '/media/' + show.file, alt: 'The person in these clothes'})), el('div', {},
     el('p', {className: show === used ? 'tag' : '', textContent: show === used ? 'This video is filmed with this picture.' : show.ok ? 'You approved this picture before.' : 'Is it the same person, in the right clothes?'}),
     ...(show.error ? [el('p', {className: 'err', textContent: show.error})] : []),
-    ...(show === used ? [] : [button('Use this picture', {action: 'use', key: show.key}, 'main')]), again(),
+    ...(show === used ? [] : [button('Use in the whole video', {action: 'use', key: show.key}, 'main'), button('Keep for some scenes', {action: 'keep', key: show.key})]), again(), mine(),
     ...(show.ok ? [] : [button('Remove', {action: 'remove', key: show.key})]))));
-  const others = w.outfits.filter(a => a.ok && a.ready && a !== show);
-  if (others.length) parts.push(el('p', {className: 'note', textContent: 'Saved outfits, free to use again'}), el('div', {className: 'saved'}, ...others.map(a => el('span', {},
+  const others = w.outfits.filter(a => a.ok && a.ready && !a.hidden && a !== show);
+  if (others.length) parts.push(el('p', {className: 'note', textContent: 'Saved outfits, free to use. Press one for the whole video, or choose it in a scene below.'}), el('div', {className: 'saved'}, ...others.map(a => el('span', {},
     el('button', {type: 'button', title: a.about, ariaLabel: 'Wear: ' + a.about, onclick: () => outfit({who, action: 'use', key: a.key})}, el('img', {src: '/media/' + a.file, alt: ''})),
-    ...(a.key === w.used ? [] : [el('button', {type: 'button', className: 'x', textContent: '×', title: 'Remove from the saved outfits', ariaLabel: 'Remove from the saved outfits', onclick: () => outfit({who, action: 'remove', key: a.key})})])))));
+    ...(a.key === w.used || a.scenes ? [] : [el('button', {type: 'button', className: 'x', textContent: '×', title: 'Remove from the saved outfits', ariaLabel: 'Remove from the saved outfits', onclick: () => outfit({who, action: 'remove', key: a.key})})])))));
   box.replaceChildren(...parts);
 }
 let askFor = null;

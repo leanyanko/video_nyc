@@ -176,6 +176,9 @@ def mode():
     return "real" if read_key(service()) else "practice"
 
 
+WHO = r"lead|person:[a-z0-9]+"
+
+
 def clean_project(p):
     def text(value, limit):
         return str(value or "")[:limit]
@@ -198,6 +201,11 @@ def clean_project(p):
             "place": s["place"] if re.fullmatch(r"auto|place:[a-z0-9]+", str(s.get("place"))) else "",
             # Things that the person switched on or off here. The others are found by the text; see cast().
             "things": {k: bool(v) for k, v in list(dict(s.get("things") or {}).items())[:50] if re.fullmatch(r"thing:[a-z0-9]+", k)},
+            # The same for people: {"lead" or "person:<id>": is in this scene}. The main character is, unless switched off.
+            "people": {k: bool(v) for k, v in list(dict(s.get("people") or {}).items())[:50] if re.fullmatch(WHO, k)},
+            # Who wears something else here than in the rest of the video: {the same keys: outfit, or "avatar" for its clothes}
+            "wears": {k: v for k, v in list(dict(s.get("wears") or {}).items())[:50]
+                      if re.fullmatch(WHO, k) and re.fullmatch(r"avatar|outfit:[a-z0-9]+", str(v))},
         })
     try:
         length = int(p["length"])
@@ -209,7 +217,7 @@ def clean_project(p):
         "aspect": p.get("aspect") if p.get("aspect") in ("9:16", "16:9") else "9:16",
         # What people wear in this video, if not the clothes in their picture: {"lead" or "person:<id>": text}
         "clothes": {k: text(v, 400) for k, v in list(dict(p.get("clothes") or {}).items())[:50]
-                    if re.fullmatch(r"lead|person:[a-z0-9]+", k) and str(v).strip()},
+                    if re.fullmatch(WHO, k) and str(v).strip()},
         "scenes": scenes, "length": max(5, min(300, length)),
         "split": p.get("split") if p.get("split") in ("auto", "manual") else "manual" if any(s["cut"] for s in scenes) else "auto",
     }
@@ -255,13 +263,13 @@ def takes(pr):
 
 def settle(pr):
     """Decides where takes begin. Up to 45 seconds is one take, unless the person
-    chose the parts themselves. Anything longer is split by best_split()."""
+    chose the parts themselves or somebody changes clothes. Anything longer is split by best_split()."""
     p, before = pr["project"], pr.get("starts") or []
     filmed = any(k.startswith("draft:") and (a.get("file") or a.get("status") == "working")
                  for k, a in pr["assets"].items())
-    segments = []
+    segments, change = [], changes(pr)
     for s in p["scenes"]:
-        if not segments or (p["split"] == "manual" and s["cut"]):
+        if not segments or (s["cut"] if p["split"] == "manual" else s["id"] in change):
             segments.append([])
         segments[-1].append(s)
     starts = []
@@ -274,6 +282,19 @@ def settle(pr):
             cuts = best_split(seg)
         starts += [ids[0]] + [ids[c] for c in cuts]
     pr["starts"] = starts
+
+
+def changes(pr):
+    """{scene id: [who changed clothes]} for every scene that can't share a take with the scenes before it. Two pictures of one
+    person in different clothes get mixed up by the model, so each take gets only one. Every change starts a take as late as possible."""
+    out, wearing, linked = {}, {}, cast(pr)
+    for s in pr["project"]["scenes"]:
+        now = {who: look(pr, who, s) for who in linked[s["id"]]["present"]}
+        changed = [who for who in now if who in wearing and wearing[who] != now[who]]
+        if changed:
+            out[s["id"]], wearing = changed, {}
+        wearing.update(now)
+    return out
 
 
 def fits(scenes, cuts):
@@ -453,13 +474,13 @@ def avatar(pr, who):
     return item["file"] if has_picture(item) and item.get("status") != "working" else None
 
 
-def outfits(pr, who):
+def outfits(pr, who, also=()):
     """{library key: outfit} of everything made from this person's avatar. An outfit is a picture of the same person in other
     clothes: {"about": the clothes, "base": the avatar it was made from, "ok": the user approved it}. Because it belongs to the
     avatar and not to a video, every video with this person can use it, and a new avatar starts without outfits."""
     base = avatar(pr, who)
     return {k: a for k, a in library()["assets"].items() if base and k.startswith("outfit:") and a["base"] == base
-            and a["series"] == pr["series"] and not a.get("hidden")}
+            and a["series"] == pr["series"] and (not a.get("hidden") or k in also)}
 
 
 def same_clothes(a, b):
@@ -473,6 +494,38 @@ def worn(pr, who):
     item, base = library()["assets"].get(pr.get("outfits", {}).get(who)), avatar(pr, who)
     fits = item and base and item["base"] == base and has_picture(item) and same_clothes(item["about"], pr["project"]["clothes"].get(who, ""))
     return item if fits else None
+
+
+def look(pr, who, scene):
+    """What somebody wears in a scene: the library key of an outfit, "avatar" for the clothes of their avatar,
+    or None for what they wear in the whole video."""
+    chosen = scene.get("wears", {}).get(who)
+    if chosen == "avatar":
+        return chosen if avatar(pr, who) and pr["project"]["clothes"].get(who) else None
+    item, base = library()["assets"].get(chosen), avatar(pr, who)
+    if not item or not base or item["base"] != base or not item.get("ok") or not has_picture(item):
+        return None
+    return None if item is worn(pr, who) else chosen
+
+
+def looks(pr, t, who):
+    """{look: [numbers of the shots]} of somebody in a take."""
+    out, linked = {}, cast(pr)
+    for n, s in enumerate(t["scenes"], 1):
+        if who in linked[s["id"]]["present"]:
+            out.setdefault(look(pr, who, s), []).append(n)
+    return out
+
+
+def picture_of(pr, who, wears):
+    if wears and wears != "avatar":
+        return library()["assets"][wears]["file"]
+    if wears is None and worn(pr, who):
+        return worn(pr, who)["file"]
+    if who == "lead":
+        return pr["assets"].get("character", {}).get("file")
+    item = library()["assets"][who]
+    return item["file"] if has_picture(item) else None
 
 
 def undecided(pr, who):
@@ -495,7 +548,7 @@ def change_outfit(pr, body):
         # A picture that was not approved is replaced. An approved one stays, because videos may be filmed with it.
         key = next((k for k, a in mine.items() if not a.get("ok") and same_clothes(a["about"], text)), None)
         key = key or add_to_library(pr, "outfit", "", text)
-        library()["assets"][key].update(base=avatar(pr, who), status="working", error=None)
+        library()["assets"][key].update(base=avatar(pr, who), status="working", error=None, own=False)
         pool.submit(work, library(), key)
         return
     key = str(body.get("key"))
@@ -509,6 +562,16 @@ def change_outfit(pr, body):
         pr.setdefault("outfits", {})[who] = key
         if not same_clothes(item["about"], text):  # one from an earlier video, which brings its description along
             set_project(pr, dict(pr["project"], clothes=dict(pr["project"]["clothes"], **{who: item["about"]})))
+        else:
+            settle(pr)
+    elif action == "keep":  # for single scenes, while the rest of the video stays as it was
+        if not has_picture(item):
+            raise Problem("This picture is not ready.")
+        item["ok"] = True
+        usual = library()["assets"].get(pr.get("outfits", {}).get(who))
+        if same_clothes(item["about"], text):
+            before = usual["about"] if usual and usual["base"] == item["base"] else ""
+            set_project(pr, dict(pr["project"], clothes=dict(pr["project"]["clothes"], **{who: before})))
     elif action == "remove":
         if item.get("ok"):  # other videos may be filmed with it, so it only leaves the list
             item["hidden"] = True
@@ -516,6 +579,26 @@ def change_outfit(pr, body):
             del library()["assets"][key]
     else:
         raise Problem("Unknown step.")
+
+
+def use_outfit_picture(pr, who, raw):
+    """The user's own picture of somebody in the clothes of this video, instead of a made one."""
+    name = "outfit-own-%s-%d.jpg" % (os.urandom(2).hex(), time.time() * 1000)
+    save_picture(raw, name)
+    with lock:
+        text = pr["project"]["clothes"].get(who, "").strip()
+        if not avatar(pr, who):
+            raise Problem("This person needs an avatar first.")
+        if not text:
+            raise Problem("Describe the clothes first.")
+        waiting = undecided(pr, who)
+        if waiting and library()["assets"][waiting]["status"] == "working":
+            raise Problem("A picture is being made right now. Wait for it.")
+        if waiting:
+            del library()["assets"][waiting]
+        key = add_to_library(pr, "outfit", "", text)
+        library()["assets"][key].update(base=avatar(pr, who), status="ready", file=name, own=True, mode=mode(), error=None, ok=False)
+        save_state()
 
 
 def add_to_library(pr, kind, name="", about=""):
@@ -604,8 +687,9 @@ def has_thing(item, words, present):
 
 
 def cast(pr):
-    """{scene id: {"place": library key or None, "people": [library keys], "things": [library keys]}}.
-    People are found by their name in the scene, things by has_thing() unless the person switched them."""
+    """{scene id: {"place": library key or None, "people": [library keys], "things": [library keys],
+    "present": the people and "lead", if the main character is there}}.
+    People are found by their name in the scene, things by has_thing(), unless the person switched them."""
     items, out, before = shelf(pr), {}, None
     for s in pr["project"]["scenes"]:
         place = s["place"]
@@ -624,11 +708,13 @@ def cast(pr):
         before = place
         words = s["title"] + "\n" + s["prompt"]
         people = [k for k, a in items.items() if k.startswith("person:") and k != pr.get("lead")
-                  and a["name"] != NAMELESS and scenario.mentions(a["name"], words)]
-        present = people + ([pr["lead"]] if pr.get("lead") else [])
+                  and s.get("people", {}).get(k, a["name"] != NAMELESS and scenario.mentions(a["name"], words))]
+        lead = s.get("people", {}).get("lead", True)
+        present = people + ([pr["lead"]] if lead and pr.get("lead") else [])
         out[s["id"]] = {"place": place, "people": people, "things": [
             k for k, a in items.items() if k.startswith("thing:")
-            and s.get("things", {}).get(k, bool(a["name"].strip()) and has_thing(a, words, present))]}
+            and s.get("things", {}).get(k, bool(a["name"].strip()) and has_thing(a, words, present))],
+            "present": (["lead"] if lead else []) + people}
     return out
 
 
@@ -637,31 +723,46 @@ def has_picture(item):
 
 
 def wanted_pictures(pr, t):
-    """[(library key, file)] of every picture that would help a take, the most important ones first:
-    one of everybody, every place and every thing, and then their other angles."""
+    """[(library key or "lead", look, file)] of every picture that would help a take, the most important ones first:
+    the main character, then one of everybody in what they wear, every place and every thing, and then other angles."""
     items, linked, keys = library()["assets"], cast(pr), []
-    for key in [k for s in t["scenes"] for k in linked[s["id"]]["people"] + [linked[s["id"]]["place"]]] + [
-            k for s in t["scenes"] for k in linked[s["id"]]["things"]]:
-        if key and key not in keys and has_picture(items[key]):
-            keys.append(key)
-    pictures = [(key, (worn(pr, key) or items[key])["file"]) for key in keys]
+    # The services want a picture, so a take without anybody and anything known still gets the main character.
+    pictures = [("lead", x, picture_of(pr, "lead", x)) for x in looks(pr, t, "lead")]
+    for s in t["scenes"]:
+        here = linked[s["id"]]
+        pictures += [(k, look(pr, k, s), picture_of(pr, k, look(pr, k, s))) for k in here["people"]]
+        if here["place"]:
+            pictures.append((here["place"], None, items[here["place"]].get("file") if has_picture(items[here["place"]]) else None))
+    pictures += [(k, None, items[k]["file"]) for s in t["scenes"] for k in linked[s["id"]]["things"] if has_picture(items[k])]
+    once = {}
+    for key, wears, file in pictures:
+        if file or key == "lead":
+            once.setdefault((key, file), (key, wears, file))
+    pictures = list(once.values())
+    pictures = pictures or [("lead", None, picture_of(pr, "lead", None))]
+    keys = list(dict.fromkeys(k for k, _, _ in pictures if k != "lead"))
     for n in range(MOST_ANGLES - 1):
-        pictures += [(key, items[key]["more"][n]) for key in keys if len(items[key].get("more", [])) > n]
+        pictures += [(key, None, items[key]["more"][n]) for key in keys if len(items[key].get("more", [])) > n]
     return pictures
 
 
 def references(pr, t):
-    """[(number, library key, file)] of the pictures sent along with a take. Number 1 is the main character."""
-    return [(n, key, file) for n, (key, file) in enumerate(wanted_pictures(pr, t)[:MOST_PICTURES - 1], 2)]
+    """[(number, library key or "lead", look, file)] of the pictures sent along with a take."""
+    return [(n,) + x for n, x in enumerate(wanted_pictures(pr, t)[:MOST_PICTURES], 1)]
 
 
 def picture_count(pr, t):
     """For the page: how many pictures a take uses, and what did not fit."""
     everything, items = wanted_pictures(pr, t), library()["assets"]
-    sent, rest = everything[:MOST_PICTURES - 1], everything[MOST_PICTURES - 1:]
-    missing = [k for k in dict.fromkeys(k for k, _ in rest) if k not in [x for x, _ in sent]]
-    return {"used": len(sent) + 1, "most": MOST_PICTURES, "missing": [items[k]["name"] or "Unnamed" for k in missing],
-            "angles": len(rest) - len(missing)}
+    sent, rest = everything[:MOST_PICTURES], everything[MOST_PICTURES:]
+    missing = [x for x in dict.fromkeys(x[:2] for x in rest) if x not in [y[:2] for y in sent]]
+
+    def called(key, wears):
+        name = "Main character" if key == "lead" else items[key]["name"] or "Unnamed"
+        return "%s in “%s”" % (name, items[wears]["about"]) if wears in items else name
+    return {"used": len(sent), "most": MOST_PICTURES, "missing": [called(*x) for x in missing], "angles": len(rest) - len(missing),
+            # Somebody with several outfits in one take, which happens only when the person chose the parts.
+            "mixed": [who for who in dict.fromkeys(k for k, _, _ in everything) if len(looks(pr, t, who)) > 1]}
 
 
 def take_by_id(pr, tid):
@@ -713,11 +814,33 @@ def without_clothes(text):
     return " ".join(kept)
 
 
-def main_character(pr):
+def in_several(pr, who, wearing, pictures, text, person):
+    """Somebody who changes clothes within one take. Each picture is tied to its shots, here and again in the shots."""
+    sentences = ["%s: one and the same person in every shot, with the same face and hair, who changes clothes between shots. %s" % (person, without_clothes(text))]
+    for wears, shots in wearing.items():
+        sentences.append("In %s they wear only this: %s." % (
+            "shot %d" % shots[0] if len(shots) == 1 else "shots %s and %d" % (", ".join(map(str, shots[:-1])), shots[-1]), clothes_in(pr, who, wears, pictures)))
+    return " ".join(sentences) + " Never mix these clothes. They change only at a cut."
+
+
+def clothes_in(pr, who, wears, pictures):
+    picture = pictures.get((who, wears))
+    text = library()["assets"][wears]["about"] if wears and wears != "avatar" else "" if wears else pr["project"]["clothes"].get(who, "")
+    text = text.strip().rstrip(".")
+    if not picture:
+        return text or "their usual clothes"
+    if text and wears is None and not worn(pr, who):
+        return "%s, and not the clothes from %s, which shows the face" % (text, picture)
+    return "%s, exactly as in %s" % (text, picture) if text else "the clothes in %s" % picture
+
+
+def main_character(pr, wears=None):
     p = pr["project"]
-    if worn(pr, "lead"):
+    if wears and wears != "avatar":
+        return in_outfit("@image_1", p["character"], library()["assets"][wears]["about"], "Main character")
+    if wears is None and worn(pr, "lead"):
         return in_outfit("@image_1", p["character"], p["clothes"]["lead"], "Main character")
-    if p["clothes"].get("lead"):
+    if wears is None and p["clothes"].get("lead"):
         return dressed("@image_1", p["character"], p["clothes"]["lead"], "Main character")
     if pr.get("lead") and p["character"].strip() != pr.get("lead_text", p["character"]).strip():  # described anew for this video
         return ("Main character: the person in @image_1, with the same face and hair in every shot. " + p["character"].strip().rstrip(".")
@@ -730,14 +853,32 @@ def take_prompt(pr, t):
     p, at, shots = pr["project"], 0, []
     items, linked = library()["assets"], cast(pr)
     numbers = {}
-    for n, key, _ in references(pr, t):
-        numbers.setdefault(key, []).append("@image_%d" % n)
+    for n, key, wears, _ in references(pr, t):
+        # A person is found by what they wear, a place or a thing only by its key.
+        numbers.setdefault((key, wears) if re.fullmatch(WHO, key) else key, []).append("@image_%d" % n)
+    for who in ["lead"] + [k for s in t["scenes"] for k in linked[s["id"]]["people"]]:
+        for wears in looks(pr, t, who):  # the avatar can serve two looks, one of them only in words, and is sent once
+            same = [n for n, key, _, file in references(pr, t) if key == who and file == picture_of(pr, who, wears)]
+            if same:
+                numbers.setdefault((who, wears), ["@image_%d" % same[0]])
     pictures = {key: " and ".join([", ".join(x[:-1]), x[-1]] if len(x) > 1 else x) for key, x in numbers.items()}
+    everybody = list(dict.fromkeys(["lead"] + [k for s in t["scenes"] for k in linked[s["id"]]["people"]]))
+    wearing = {who: looks(pr, t, who) for who in everybody}
+    called = {who: "The main character" if who == "lead" else items[who]["name"] or "Somebody" for who in everybody}
     for n, s in enumerate(t["scenes"], 1):
         place = linked[s["id"]]["place"]
         where = ", in %s (%s)" % (items[place]["name"] or "the place", pictures[place]) if place in pictures else ""
         where += "".join(", with %s (%s)" % (items[k]["name"] or "the thing", pictures[k]) for k in linked[s["id"]]["things"] if k in pictures)
-        shots.append("Shot %d, %d–%d s%s: %s" % (n, at, at + s["seconds"], where, s["prompt"] or s["title"]))
+        extra, switched = "", s.get("people", {})
+        for who in everybody:
+            if who in linked[s["id"]]["present"]:
+                if who != "lead" and switched.get(who) and not scenario.mentions(items[who]["name"], s["title"] + "\n" + s["prompt"]):
+                    extra += " %s is in this shot too." % called[who]
+                if len(wearing[who]) > 1:
+                    extra += " %s wears %s." % (called[who], clothes_in(pr, who, look(pr, who, s), pictures))
+        extra += "".join(" %s is not seen in this shot." % ("The main character" if who == "lead" else items[who]["name"])
+                         for who, here in switched.items() if not here and (wearing["lead"] if who == "lead" else who in items and items[who]["name"]))
+        shots.append("Shot %d, %d–%d s%s: %s%s" % (n, at, at + s["seconds"], where, s["prompt"] or s["title"], extra and "\n" + extra.strip()))
         at += s["seconds"]
     joined = "%d shots joined by hard cuts" % len(shots) if len(shots) > 1 else "one shot, no cuts"
     known = []
@@ -747,10 +888,16 @@ def take_prompt(pr, t):
             if key in pictures:
                 known.append("%s: the place in %s%s. Keep its layout, furniture and colors in every shot there; only the light "
                              "and the time of day change. %s" % (name, pictures[key], ", which show the same place from different angles" if len(numbers[key]) > 1 else "", about))
-        elif key in pictures:
-            known.append((in_outfit if worn(pr, key) else dressed)(pictures[key], about, p["clothes"].get(key), name))
+        elif len(wearing[key]) > 1:
+            known.append(in_several(pr, key, wearing[key], pictures, about, name))
+        elif (key, next(iter(wearing[key]))) in pictures:
+            wears = next(iter(wearing[key]))
+            outfit = worn(pr, key) if wears is None else items.get(wears)
+            known.append((in_outfit if outfit else dressed)(
+                pictures[key, wears], about, outfit["about"] if wears and outfit else None if wears else p["clothes"].get(key), name))
         elif about or p["clothes"].get(key):
-            clothes = p["clothes"].get(key)
+            wears = next(iter(wearing[key]))
+            clothes = p["clothes"].get(key) if wears is None else items[wears]["about"] if wears in items else None
             known.append("%s: %s" % (name, "%s They wear %s." % (without_clothes(about), clothes.strip().rstrip(".")) if clothes else about))
     for key in dict.fromkeys(k for s in t["scenes"] for k in linked[s["id"]]["things"]):
         name, about, owner = items[key]["name"] or "The thing", items[key]["about"], items[key].get("owner")
@@ -773,7 +920,9 @@ def take_prompt(pr, t):
     spoken = "the lines that follow a speaker's name" if speakers else "the dialogue written in quotes"
     return "\n".join([
         "A %d-second %s film sequence, %s." % (at, p["aspect"], joined),
-        main_character(pr),
+        in_several(pr, "lead", wearing["lead"], pictures, p["character"], "Main character") if len(wearing["lead"]) > 1
+        else main_character(pr, *wearing["lead"]) if wearing["lead"] else "The main character is not seen in this film.%s"
+        % (" The person in @image_1 is the main character." if ("lead", None) in pictures else ""),
     ] + known + shots + ["Look: " + p["look"],
                          "Audio: natural sound, and only %s. No subtitles, no captions, no on-screen text." % spoken])
 
@@ -823,8 +972,7 @@ def signature(pr, key):
     if kind == "character":
         parts = [p["aspect"], p["look"], p["character"]]
     elif kind == "draft":
-        parts = [take_prompt(pr, take_by_id(pr, tid)), (worn(pr, "lead") or a.get("character", {})).get("file")]
-        parts += [f for _, _, f in references(pr, take_by_id(pr, tid))]
+        parts = [take_prompt(pr, take_by_id(pr, tid))] + [f for _, _, _, f in references(pr, take_by_id(pr, tid))]
     elif kind == "person":
         parts = [a[key].get("about")]
     elif kind == "outfit":
@@ -865,15 +1013,16 @@ def view(pr):
                       stale=bool(a.get("made_from")) and not a.get("own") and a["made_from"] != signature(library(), key))
                  for key, a in shelf(pr).items()]
         people = ["lead"] + list(dict.fromkeys(k for c in cast(pr).values() for k in c["people"]))
-        wardrobe = {who: {"avatar": bool(avatar(pr, who)), "used": pr["outfits"][who] if worn(pr, who) else None, "undecided": undecided(pr, who),
-                          "outfits": [dict({k: a.get(k) for k in ("about", "status", "error", "file", "ok")}, key=key, ready=has_picture(a),
+        used = {who: {s.get("wears", {}).get(who) for s in pr["project"]["scenes"]} for who in people}
+        wardrobe = {who: {"avatar": avatar(pr, who), "used": pr["outfits"][who] if worn(pr, who) else None, "undecided": undecided(pr, who),
+                          "outfits": [dict({k: a.get(k) for k in ("about", "status", "error", "file", "ok", "hidden")}, key=key, ready=has_picture(a), scenes=key in used[who],
                                            now=same_clothes(a["about"], pr["project"]["clothes"].get(who, "")))
-                                      for key, a in outfits(pr, who).items()]} for who in people}
+                                      for key, a in outfits(pr, who, used[who]).items()]} for who in people}
         return {"wardrobe": wardrobe, "library": items, "most_angles": MOST_ANGLES, "all_series": [dict(x, ending=x.get("ending", ENDING)) for x in state["series"]],
                 "ending": dict({"use": "series", "text": ""}, **pr.get("ending", {})), "ending_text": ending_text(pr),
                 "series": pr["series"],
                 "lead": pr.get("lead") if pr.get("lead") in library()["assets"] else "", "questions": questions(pr),
-                "cast": cast(pr), "pictures": {t["id"]: picture_count(pr, t) for t in takes(pr)}, "finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
+                "cast": cast(pr), "changes": changes(pr) if pr["project"]["split"] == "auto" else {}, "pictures": {t["id"]: picture_count(pr, t) for t in takes(pr)}, "finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
                 "post": clean_post(pr.get("post", {})), "old_post": "old_post" in pr,
                 "post_limits": dict(finish.POST_LIMITS, hashtags=finish.INSTAGRAM_HASHTAGS),
                 "claude": bool(read_key("anthropic")),
@@ -1352,21 +1501,20 @@ def make_draft(pr, key, target):
         t = take_by_id(pr, key.partition(":")[2])
         seconds, prompt, aspect = t["seconds"], take_prompt(pr, t), pr["project"]["aspect"]
         hero, size = pr["assets"].get("character", {}), frame_size(pr, 480)
-        first = (worn(pr, "lead") or hero).get("file")
         # After a restart the pending request may be older than the current storyboard.
         seconds = pr["assets"][key].setdefault("next_seconds", seconds)
         shown = [s["id"] for s in t["scenes"]] if seconds == t["seconds"] else None
-        extra = [f for _, _, f in references(pr, t)]
+        pictures = [f for _, _, _, f in references(pr, t)]
     if not hero.get("file") or (hero.get("mode") != mode() and not hero.get("own")):
         raise Problem("Make or add the main character first, so that every scene shows the same person.")
     if mode() == "practice":
         practice_video(key, size, seconds, target)
         return {"draft_id": "practice", "seconds": seconds, "scenes": shown}
-    result = run(pr, key, service(), {"prompt": prompt + OPENING, "images": [as_base64(MEDIA / f) for f in [first] + extra],
+    result = run(pr, key, service(), {"prompt": prompt + OPENING, "images": [as_base64(MEDIA / f) for f in pictures],
                                       "seconds": seconds, "aspect": aspect})
     download(result["url"], target)
     try:
-        cut = find_cut(target.name, [first] + extra) if (DATA / "models" / finish.SPEECH_MODEL).is_dir() else None
+        cut = find_cut(target.name, pictures) if (DATA / "models" / finish.SPEECH_MODEL).is_dir() else None
         if cut:
             with lock:
                 pr.setdefault("cuts", {})[target.name] = cut
@@ -1906,7 +2054,7 @@ def start(pr, kind, ids):
                 raise Problem("Write what happens in “%s” first." % s["title"])
         with lock:
             linked = cast(pr)
-            seen = ["lead"] + [k for i in ids for s in take_by_id(pr, i)["scenes"] for k in linked[s["id"]]["people"]]
+            seen = {k for i in ids for s in take_by_id(pr, i)["scenes"] for k in linked[s["id"]]["present"] if look(pr, k, s) is None}
             if any(undecided(pr, who) for who in seen):
                 raise Problem("Look at the picture under “Clothes in this video” first: use it or remove it.")
     keys = [kind] if kind in WHOLE else [kind + ":" + take_by_id(pr, i)["id"] for i in ids]
@@ -2014,7 +2162,7 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length)
         path, _, query = self.path.partition("?")
         query = urllib.parse.parse_qs(query)
-        picture = path in ("/api/upload", "/api/library-picture", "/api/read-file")  # these send a file, not JSON
+        picture = path in ("/api/upload", "/api/library-picture", "/api/outfit-picture", "/api/read-file")  # these send a file, not JSON
         if not self.allowed() or self.headers.get("Content-Type") != ("application/octet-stream" if picture else "application/json"):
             return self.reply(403, {"error": "Not allowed."})
         try:
@@ -2024,6 +2172,8 @@ class Handler(BaseHTTPRequestHandler):
             if picture:
                 if path == "/api/upload":
                     use_own_picture(pr, raw)
+                elif path == "/api/outfit-picture":
+                    use_outfit_picture(pr, query.get("who", [""])[0], raw)
                 else:
                     use_library_picture(pr, query.get("key", [""])[0], query.get("name", [""])[0], raw, "angle" in query)
                 return self.reply(200, view(pr))

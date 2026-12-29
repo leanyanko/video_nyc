@@ -69,8 +69,12 @@ keeps the main character, the look and the shape of the one you have open. "Some
 - **Clothes.** The model copies everything in a picture, also a coat or sunglasses. To dress somebody differently in one video,
   fill in "Clothes in this video" there. Their avatar stays as it is. The app can then make a picture of the same person in these
   clothes for about 6 cents (with fal.ai: Google's Nano Banana 2.1). It always starts from the avatar, so the face does not drift. Nothing is filmed
-  with it before you press "Use this picture". Approved outfits are saved with the person, for free use in later videos.
+  with it before you approve it. Approved outfits are saved with the person, for free use in later videos.
   When you change clothes, the ones in the person's description, such as "a camel wool coat", are left out of what the model reads.
+- **Clothes in single scenes.** Each scene lists who is in it. For everybody there you can choose a saved outfit, or keep what they wear in
+  the whole video. "Keep for some scenes" saves a new outfit without changing the rest of the video. You can also use your own picture of
+  somebody in other clothes. The model only gets the pictures that a part needs. Where somebody changes clothes, the app starts a new
+  part, because two pictures of one person in one take get mixed up. If you choose the parts yourself, it asks you to do that.
 - **Places.** Scenes with the name of a place in their title use its picture. You can also choose the place for each scene.
   Up to five pictures from different angles help the model keep a room the same.
 - **Things**, such as a bag that has to look the same in every video. A scene uses a thing that its text names. If the thing belongs
