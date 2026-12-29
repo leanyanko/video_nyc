@@ -98,6 +98,40 @@ def load_state():
     return saved
 
 
+def words_need(prompt):
+    """Seconds that the lines in quotes take when they are said."""
+    words = sum(len(x.split()) for x in re.findall(r'["\u201c]([^"\u201c\u201d]+)["\u201d]', prompt))
+    return round(words / 3)
+
+
+def flashbacks_from_told(pr):
+    """For a short time, existing film could be shown while its words came from the take of the scene before. Such a scene becomes a
+    talk with a flashback in it, and what was filmed for the scenes before it in that take is kept as a draft of its own."""
+    scenes = pr["project"]["scenes"]
+    for s in [s for s in scenes if "say" in (s.get("clip") or {})]:
+        old = s["clip"]
+        for key, a in list(pr["assets"].items()):
+            shown = a.get("scenes") or []
+            rest = [x for x in scenes if x["id"] in shown[:-1]]
+            if not key.startswith("draft:") or len(shown) < 2 or shown[-1] != s["id"] or [x["id"] for x in rest] != shown[:-1] or not a.get("file"):
+                continue
+            seconds, file = sum(x["seconds"] for x in rest), a["file"]
+            end = pr.get("scene_cuts", {}).get(file, {}).get(str(seconds), seconds)
+            name = "%s-%s-%d.mp4" % (key.replace(":", "-"), pr["id"], time.time() * 1000)
+            ffmpeg("-i", MEDIA / file, "-t", "%.3f" % (end - 0.02), "-c:v", "libx264", "-preset", "fast", "-crf", 17, "-pix_fmt", "yuv420p",
+                   "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", MEDIA / name)
+            cut, keep = cut_of(pr, file), {k: a[k] for k in ("mode", "service", "model") if k in a}
+            if cut["file"]:
+                pr["cuts"][name] = without_opening(name, cut["start"], cut["sound"])
+            put_aside(a)
+            a.update(keep, file=name, seconds=seconds, scenes=shown[:-1], status="ready")
+        s["prompt"] = s["prompt"] if s["prompt"].strip() else old["say"]
+        s["over"], s["clip"] = {"file": old["file"], "start": old["start"], "from": old.get("from"), "at": 2, "seconds": s["seconds"]}, None
+        s["seconds"] = min(LONGEST_TAKE, max(s["seconds"] + 3, words_need(s["prompt"])))
+        pr["project"]["length"] = sum(x["seconds"] for x in scenes)
+        pr["was_told"] = True
+
+
 def add_waiting_videos():
     """Adds each file in the "add-videos" folder as a new video, once. A file holds
     {"project": {...}, "character_from": id of the video whose picture it uses, "cover": {...},
@@ -207,32 +241,31 @@ def clean_clip(c):
     if not isinstance(c, dict) or not re.fullmatch(r"[\w-]+\.mp4", str(c.get("file"))):
         return None
     out = {"file": c["file"], "start": number(c.get("start"), 0, 3600), "from": str(c.get("from") or "")[:120]}
-    if c.get("say") is not None:  # its own sound is replaced by somebody who tells this; see told()
-        out["say"] = str(c["say"])[:3000]
+    if c.get("seconds") is not None:  # only for a flashback; see flashback()
+        out.update(seconds=number(c["seconds"], 1, LONGEST_TAKE), at=number(c.get("at"), 0, LONGEST_TAKE))
     return out
 
 
 def only_shown(s):
     """This scene shows existing film with its own sound, so nothing is filmed for it."""
-    return bool(s.get("clip")) and "say" not in s["clip"]
+    return bool(s.get("clip"))
 
 
-def told(s):
-    """This scene shows existing film while somebody tells about it. The telling is filmed as a shot in the take of the scene
-    before, so that voice and room are the same, and the joined film uses only the sound of that shot."""
-    return bool(s.get("clip")) and "say" in s["clip"]
+def alone(s):
+    """A scene that is always a take of its own: existing film, or a talk with a flashback in it. That talk is a separate
+    order, so that it can be filmed again without the scenes around it."""
+    return bool(s.get("clip") or s.get("over"))
 
 
-def as_filmed(pr, s):
-    """What the model is asked to film for a scene. That is the scene itself, unless it is told()."""
-    if not told(s):
-        return s
-    scenes = pr["project"]["scenes"]
-    at = next(i for i, x in enumerate(scenes) if x["id"] == s["id"])
-    near = next((x for x in scenes[:at][::-1] + scenes[at:] if not x.get("clip")), {})
-    return dict(s, title="", things={}, people={}, wears=near.get("wears", {}), place="auto", prompt=(
-        "The same people in the same place. The one who speaks tells the others about it, seen from close, in one go and at an even pace, starting right away. "
-        "Nobody else speaks, and there is no other sound.\n" + s["clip"]["say"]) if s["clip"]["say"].strip() else "")
+def flashback(s, begin, length):
+    """(from, to) in seconds of a piece: where the flashback covers the picture of a talk that goes on. The talk is seen first
+    and for the last second, whatever the length of the flashback is. begin = what is cut from the start of the talk."""
+    over = s.get("over")
+    if not over:
+        return None
+    start = max(0, over["at"] - begin)
+    end = min(start + over["seconds"], length - 1)
+    return (round(start, 3), round(end, 3)) if end - start >= 0.5 else None
 
 
 def clean_project(p):
@@ -264,6 +297,8 @@ def clean_project(p):
                       if re.fullmatch(WHO, k) and re.fullmatch(r"avatar|outfit:[a-z0-9]+", str(v))},
             # Film that exists already and is shown instead of filming this scene; see set_clip().
             "clip": clean_clip(s.get("clip")),
+            # Existing film that covers the middle of this scene without its own sound, while the talk goes on.
+            "over": clean_clip(s.get("over")) if (s.get("over") or {}).get("seconds") and not s.get("clip") else None,
             # An earlier scene that this one is filmed in one take with, although others are shown between them; see filming().
             "with": str(s.get("with") or "")[:40],
         })
@@ -322,17 +357,11 @@ def roots(pr):
     """{scene id: the scene it is filmed with}, for the scenes that share a take with an earlier scene."""
     out, before = {}, set()
     for s in pr["project"]["scenes"]:
-        if s.get("clip"):
+        if alone(s):
             continue
         if s.get("with") in before:
             out[s["id"]] = out.get(s["with"], s["with"])
         before.add(s["id"])
-    last, groups = None, set(out.values())
-    for s in pr["project"]["scenes"]:
-        if told(s) and (out.get(last) or last in groups):  # goes along with the scene before it
-            out[s["id"]] = out.get(last) or last
-        elif not s.get("clip"):
-            last = s["id"]
     return out
 
 
@@ -366,7 +395,7 @@ def settle(pr):
         group = root.get(s["id"]) or (s["id"] if s["id"] in root.values() else None)
         last = segments and segments[-1][-1]["id"]
         # Scenes that are filmed together have a take of their own, apart from the scenes shown around them.
-        if not segments or only_shown(s) or only_shown(segments[-1][-1]) or group != (root.get(last) or (last if last in root.values() else None)) or (
+        if not segments or alone(s) or alone(segments[-1][-1]) or group != (root.get(last) or (last if last in root.values() else None)) or (
             p["split"] == "auto" and s["id"] in change if s["id"] in root else s["cut"] if p["split"] == "manual" else s["id"] in change):
             segments.append([])
         segments[-1].append(s)
@@ -387,7 +416,7 @@ def changes(pr):
     person in different clothes get mixed up by the model, so each take gets only one. Every change starts a take as late as possible."""
     out, wearing, linked = {}, {}, cast(pr)
     for s in filming(pr):
-        if only_shown(s):  # nobody is filmed here, and the next scene starts a take anyway
+        if alone(s):  # the next scene starts a take anyway
             wearing = {}
             continue
         now = {who: look(pr, who, s) for who in linked[s["id"]]["present"]}
@@ -579,7 +608,7 @@ def avatar(pr, who):
 
 def clip_of(t):
     """The existing film that a take shows, or None if it has to be filmed. Such a scene is always a take of its own."""
-    return t["scenes"][0]["clip"] if only_shown(t["scenes"][0]) else None
+    return t["scenes"][0].get("clip")
 
 
 def footage(pr):
@@ -607,14 +636,15 @@ def footage(pr):
     return [x for x in out if (MEDIA / x["file"]).is_file()]
 
 
-def set_clip(pr, sid, clip, seconds):
-    """Shows existing film in a scene instead of filming it, or (clip=None) lets the scene be filmed again."""
+def set_clip(pr, sid, clip, seconds, over=False):
+    """Shows existing film in a scene instead of filming it, or over the middle of it (over=True) while its talk goes on.
+    clip=None takes the film out again."""
     clip = clean_clip(clip)
     if clip and not (MEDIA / clip["file"]).is_file():
         raise Problem("That film is gone. Reload the page.")
     if clip:
         most = seconds_of(clip["file"]) - clip["start"]
-        seconds = int(number(seconds, 3, LONGEST_TAKE))
+        seconds = clip["seconds"] if over else int(number(seconds, 3, LONGEST_TAKE))
         if most < seconds - 0.5:
             raise Problem("After %.1f seconds this film goes on for only %.1f. Start earlier or take less." % (clip["start"], max(0, most)))
     with lock:
@@ -624,8 +654,10 @@ def set_clip(pr, sid, clip, seconds):
             raise Problem("That scene is gone. Reload the page.")
         if pr["assets"].get("draft:" + sid, {}).get("status") == "working":
             raise Problem("Wait until this part is finished.")
-        scene["clip"] = clip
-        if clip:
+        if over and scene["seconds"] < clip["at"] + 2:
+            raise Problem("The flashback starts so late that nothing of it is seen. Start it earlier, or make the scene longer.")
+        scene["clip"], scene["over"] = (None, clip) if over else (clip, None)
+        if clip and not over:
             scene["seconds"] = seconds
         set_project(pr, project)
         if not only_shown(scene):
@@ -675,7 +707,7 @@ def worn(pr, who):
 def look(pr, who, scene):
     """What somebody wears in a scene: the library key of an outfit, "avatar" for the clothes of their avatar,
     or None for what they wear in the whole video."""
-    chosen = as_filmed(pr, scene).get("wears", {}).get(who)
+    chosen = scene.get("wears", {}).get(who)
     if chosen == "avatar":
         return chosen if avatar(pr, who) and pr["project"]["clothes"].get(who) else None
     item, base = library()["assets"].get(chosen), avatar(pr, who)
@@ -950,8 +982,8 @@ def cast(pr):
     "present": the people and "lead", if the main character is there}}.
     People are found by their name in the scene, things by has_thing(), unless the person switched them."""
     items, out, before = shelf(pr), {}, None
-    for s in (as_filmed(pr, x) for x in pr["project"]["scenes"]):
-        place = before if told(s) else s["place"]
+    for s in pr["project"]["scenes"]:
+        place = s["place"]
         if place == "auto":
             title = s["title"].lower()
 
@@ -981,6 +1013,29 @@ def has_picture(item):
     return bool(item.get("file")) and (item.get("own") or item.get("mode") == mode())
 
 
+def room_of(pr, s):
+    """The picture that keeps a talk with a flashback in the room of the scenes around it: a moment of the scene it goes on
+    from, if that was filmed when the talk was ordered, else the picture this video starts from."""
+    return pr.get("rooms", {}).get(s["id"]) or (pr.get("opening") or {}).get("file")
+
+
+def find_room(pr, s):
+    """Takes that picture from the scene chosen in "with", or from the last one before that is filmed as usual."""
+    scenes = pr["project"]["scenes"]
+    before = [x for x in scenes[:scenes.index(s)] if not alone(x)]
+    near = next((x for x in before if x["id"] == s.get("with")), before[-1] if before else None)
+    for t in takes(pr) if near else []:
+        a, at = pr["assets"].get("draft:" + t["id"], {}), 0
+        if near["id"] in [x["id"] for x in t["scenes"]] and a.get("file") and a.get("mode") == mode() and a.get("seconds") == t["seconds"]:
+            for x in t["scenes"][:[x["id"] for x in t["scenes"]].index(near["id"])]:
+                at += x["seconds"]
+            cuts = pr.get("scene_cuts", {}).get(a["file"], {})
+            name = "room-%s-%d.jpg" % (s["id"], time.time() * 1000)
+            still(a["file"], max(cuts.get(str(at), at), cut_of(pr, a["file"])["start"]) + near["seconds"] * 0.5, MEDIA / name)
+            return name
+    return None
+
+
 def wanted_pictures(pr, t):
     """[(library key or "lead", look, file)] of every picture that would help a take, the most important ones first:
     the main character, then one of everybody in what they wear, every place and every thing, and then other angles."""
@@ -990,6 +1045,8 @@ def wanted_pictures(pr, t):
     # It is for the first scene that is filmed. A recap or other existing film may be shown before that.
     if pr.get("opening") and t["scenes"][0]["id"] == next((s["id"] for s in pr["project"]["scenes"] if not only_shown(s)), None):
         pictures.append(("opening", None, pr["opening"]["file"]))
+    elif t["scenes"][0].get("over") and room_of(pr, t["scenes"][0]):
+        pictures.append(("room", None, room_of(pr, t["scenes"][0])))
     for s in t["scenes"]:
         here = linked[s["id"]]
         pictures += [(k, look(pr, k, s), picture_of(pr, k, look(pr, k, s))) for k in here["people"]]
@@ -1020,7 +1077,7 @@ def picture_count(pr, t):
     missing = [x for x in dict.fromkeys(x[:2] for x in rest) if x not in [y[:2] for y in sent]]
 
     def called(key, wears):
-        name = {"lead": "Main character", "opening": "Picture to start from"}.get(key) or items[key]["name"] or "Unnamed"
+        name = {"lead": "Main character", "opening": "Picture to start from", "room": "Picture of the room"}.get(key) or items[key]["name"] or "Unnamed"
         return "%s in “%s”" % (name, items[wears]["about"]) if wears in items else name
     return {"used": len(sent), "most": MOST_PICTURES, "missing": [called(*x) for x in missing], "angles": len(rest) - len(missing),
             # Somebody with several outfits in one take, which happens only when the person chose the parts.
@@ -1112,7 +1169,6 @@ def main_character(pr, wears=None):
 
 
 def take_prompt(pr, t):
-    shared, t = same_place(pr, t), dict(t, scenes=[as_filmed(pr, s) for s in t["scenes"]])
     p, at, shots = pr["project"], 0, []
     items, linked = library()["assets"], cast(pr)
     numbers = {}
@@ -1149,7 +1205,12 @@ def take_prompt(pr, t):
         known.append("%s is the last moment of the previous episode, and this one goes on from there. Shot 1 begins in the same room, seen from "
                      "the same side, with the same furniture, objects and light, and with the people in the same places, unless Shot 1 says otherwise. "
                      "Faces and clothes follow the descriptions of the people. Shot 1 is moving from its first moment, not a still picture." % pictures["opening"])
-    if shared:
+    if "room" in pictures:
+        known.append("%s is a moment of the same conversation, a little earlier. This shot goes on from there in the same room, with the same walls, windows, furniture, "
+                     "objects and light. Everybody has the same clothes and the same place as there, from left to right." % pictures["room"])
+    if t["scenes"][0].get("over"):
+        known.append("The conversation goes on without a break, from the first moment to the end of the shot. Every line is said in full.")
+    if same_place(pr, t):
         known.append("All shots are moments of one meeting in one and the same place, a little later each time. The room, its walls, windows, furniture, "
                      "lamps and light, the objects on the table, the clothes and the seats of the people are the same in every shot. "
                      "Only the camera angle changes. Nobody speaks across a cut.%s" % (
@@ -1226,12 +1287,12 @@ def heard_from(pr, name):
 
 def same_place(pr, t):
     """This take holds scenes of one place that are shown apart."""
-    return any(s["id"] in roots(pr) or told(s) for s in t["scenes"])
+    return any(s["id"] in roots(pr) for s in t["scenes"])
 
 
 def in_one_piece(pr):
     """The video is one take, just as it was filmed, so there is nothing to join."""
-    return len(takes(pr)) == 1 and not any(told(s) for s in pr["project"]["scenes"])
+    return len(takes(pr)) == 1 and not any(s.get("over") for s in pr["project"]["scenes"])
 
 
 def pieces(pr):
@@ -1247,9 +1308,8 @@ def pieces(pr):
             seconds = end
     for s in pr["project"]["scenes"]:
         x = at[s["id"]]
-        if told(s):
-            x["clip"] = dict(s["clip"], seconds=s["seconds"])
-        if out and "clip" not in x and "clip" not in out[-1] and out[-1]["n"] == x["n"] and out[-1]["to"] == x["from"]:
+        x["scene"] = s
+        if out and out[-1]["n"] == x["n"] and out[-1]["to"] == x["from"]:
             out[-1]["to"] = x["to"]
         else:
             out.append(x)
@@ -1311,7 +1371,9 @@ def signature(pr, key):
     else:
         parts = [p["aspect"]] + [[t["seconds"], best_file(pr, t).get("file")] for t in takes(pr)]
         if any(same_place(pr, t) for t in takes(pr)):
-            parts.append([[x["n"], x["from"], x["to"]] + ([x["clip"]["file"], x["clip"]["start"]] if "clip" in x else []) for x in pieces(pr)])
+            parts.append([[x["n"], x["from"], x["to"]] for x in pieces(pr)])
+        if any(s.get("over") for s in p["scenes"]):
+            parts.append([[s["over"][k] for k in ("file", "start", "seconds", "at")] for s in p["scenes"] if s.get("over")])
     return hashlib.sha256(json.dumps([mode()] + parts).encode()).hexdigest()[:16]
 
 
@@ -1910,7 +1972,8 @@ def make_draft(pr, key, target):
             pr.setdefault("scene_cuts", {})[target.name] = where_cuts(target.name, together)
     try:
         # The picture to start from may fill the first shot, so it can't show where the reference pictures end.
-        cut = find_cut(target.name, [f for f in pictures if f != pr.get("opening", {}).get("file")]) if model == "kling" and (DATA / "models" / finish.SPEECH_MODEL).is_dir() else None
+        room = (pr.get("opening") or {}).get("file")
+        cut = find_cut(target.name, [f for f in pictures if f not in [room] + list(pr.get("rooms", {}).values())]) if model == "kling" and (DATA / "models" / finish.SPEECH_MODEL).is_dir() else None
         if cut:
             with lock:
                 pr.setdefault("cuts", {})[target.name] = cut
@@ -1955,7 +2018,7 @@ def make_final(pr, key, target):
 
 def make_film(pr, key, target):
     with lock:
-        parts = [(x["n"], x["take"]["seconds"], dict(best_file(pr, x["take"]), begin=x["from"], end=x["to"], clip=x.get("clip"))) for x in pieces(pr)]
+        parts = [(x["n"], x["take"]["seconds"], dict(best_file(pr, x["take"]), begin=x["from"], end=x["to"], scene=x["scene"])) for x in pieces(pr)]
         drafts = [heard_in(pr, x) for x in pieces(pr)]
         # Existing film is as sharp as it is, so it does not decide the size.
         filmed = [f for _, _, f in parts if f.get("model") != "clip"] or [f for _, _, f in parts]
@@ -1976,17 +2039,18 @@ def make_film(pr, key, target):
         total += d
         path = MEDIA / f["file"]
         inputs += (["-ss", "%.3f" % begin] if begin else []) + ["-i", path]
-        picture = sound = count
+        source, cover = count, flashback(f["scene"], f["skipped"], d)
         count += 1
-        if f["clip"]:  # a little less than there is, because the last picture may belong to the next scene there
-            inputs += ["-ss", f["clip"]["start"], "-t", "%.3f" % (max(0.5, min(d, f["clip"]["seconds"]) - 0.06)), "-i", MEDIA / f["clip"]["file"]]
-            picture = count
-            count += 1
         # A take can come back a few frames short, so hold the last frame, then cut exactly.
-        chain.append("[%d:v]fps=24,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,"
-                     "format=yuv420p,tpad=stop_mode=clone:stop_duration=2,trim=duration=%.3f,setpts=PTS-STARTPTS[v%d]"
-                     % (picture, w, h, w, h, d, i))
-        source = "[%d:a]" % sound if has_audio(path) else "anullsrc=r=48000:cl=stereo,"
+        fill = "fps=24,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1,format=yuv420p" % (w, h, w, h)
+        chain.append("[%d:v]%s,tpad=stop_mode=clone:stop_duration=2,trim=duration=%.3f,setpts=PTS-STARTPTS[%s%d]" % (source, fill, d, "u" if cover else "v", i))
+        if cover:  # the talk goes on, and for a while the flashback is seen instead
+            over, long = f["scene"]["over"], cover[1] - cover[0]
+            inputs += ["-ss", over["start"], "-t", "%.3f" % (long + 0.5), "-i", MEDIA / over["file"]]
+            chain.append("[%d:v]%s,tpad=stop_mode=clone:stop_duration=%.3f,trim=duration=%.3f,setpts=PTS-STARTPTS+%.3f/TB[o%d]" % (count, fill, long, long, cover[0], i))
+            chain.append("[u%d][o%d]overlay=eof_action=pass:enable='between(t,%.3f,%.3f)',format=yuv420p[v%d]" % (i, i, cover[0] - 0.02, cover[1] - 0.02, i))
+            count += 1
+        source = "[%d:a]" % source if has_audio(path) else "anullsrc=r=48000:cl=stereo,"
         chain.append("%saresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=%.3f,"
                      "asetpts=PTS-STARTPTS,afade=t=in:d=0.04,afade=t=out:st=%.2f:d=0.04[a%d]"
                      % (source, d, d - 0.04, i))
@@ -2501,9 +2565,7 @@ def start(pr, kind, ids):
         raise Problem("Describe the main character first, or use your own picture.")
     filmed = [i for i in ids if kind == "draft" and not clip_of(take_by_id(pr, i))]
     if filmed:
-        for s in (as_filmed(pr, s) for i in filmed for s in take_by_id(pr, i)["scenes"]):
-            if told(s) and not s["prompt"]:
-                raise Problem("Write what is said over the existing film first.")
+        for s in (s for i in filmed for s in take_by_id(pr, i)["scenes"]):
             if not s["prompt"].strip():
                 raise Problem("Write what happens in “%s” first." % s["title"])
             if s["seconds"] > longest(pr):
@@ -2516,6 +2578,13 @@ def start(pr, kind, ids):
             seen = {k for i in filmed for s in take_by_id(pr, i)["scenes"] for k in linked[s["id"]]["present"] if look(pr, k, s) is None}
             if any(undecided(pr, who) for who in seen):
                 raise Problem("Look at the picture under “Clothes in this video” first: use it or remove it.")
+        for s in (take_by_id(pr, i)["scenes"][0] for i in filmed):
+            if s.get("over"):
+                room = find_room(pr, s)
+                with lock:
+                    pr.setdefault("rooms", {}).pop(s["id"], None)
+                    if room:
+                        pr["rooms"][s["id"]] = room
     keys = [kind] if kind in WHOLE else [kind + ":" + take_by_id(pr, i)["id"] for i in ids]
     with lock:
         for key in keys:
@@ -2702,7 +2771,7 @@ class Handler(BaseHTTPRequestHandler):
                         pr.pop("opening", None)
                         save_state()
             elif path == "/api/clip":
-                set_clip(pr, str(body.get("scene")), body.get("clip"), body.get("seconds"))
+                set_clip(pr, str(body.get("scene")), body.get("clip"), body.get("seconds"), bool(body.get("over")))
                 with lock:
                     save_state()
                     cut_clips(pr)
@@ -2757,6 +2826,10 @@ state = load_state()
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)  # fails here if the app already runs
     for item in state["projects"]:
+        try:
+            flashbacks_from_told(item)
+        except Problem as e:
+            print(e)
         item["project"] = clean_project(item["project"])
         if "starts" not in item:  # from an older version, which filled each take up to 45 seconds
             item["starts"], used = [], LONGEST_TAKE
@@ -2766,6 +2839,13 @@ if __name__ == "__main__":
                     used = 0
                 used += s["seconds"]
         settle(item)
+    for item in state["projects"]:
+        if item.pop("was_told", None):
+            for t in takes(item):
+                a = item["assets"].get("draft:" + t["id"], {})
+                if a.get("file") and a.get("scenes") == [s["id"] for s in t["scenes"]]:
+                    a["accepted"] = signature(item, "draft:" + t["id"])
+            save_state()
     start_first_series()
     remember_lead_texts()
     add_waiting_videos()

@@ -94,7 +94,8 @@ keeps the main character, the look and the shape of the one you have open. "Some
   for the model still goes to the first scene that is filmed.
 - **Existing film.** "Use existing film" in a scene shows a piece of another video of the series there, for example for a flashback. Choose the
   scene, move the start if needed, and the app copies the piece for free, with its own sound. Only the other scenes are filmed.
-  Instead of its own sound, somebody can tell about it: the telling is filmed in the same take as the scene before, and only its sound is used.
+- **Flashbacks.** The same film can be laid over a talk: the scene is filmed as its own video, the voices go on, and for a while viewers see the
+  flashback instead. When it begins and how long it is are plain numbers that can be changed for free after filming.
 - **One place, several scenes.** "Film in one take with" in a scene lets it share a take with an earlier scene, although others are shown
   between them. A bar before and after a flashback is filmed in one go and stays the same bar. The app then cuts the take at the real cuts.
 - **The next episode in the same setup.** "Next episode from the last picture" makes a new video that goes on where the open one ends: same
