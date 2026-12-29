@@ -755,11 +755,60 @@ def set_opening(pr, source, back):
     name = "opening-%s-%d.jpg" % (pr["id"], time.time() * 1000)
     still(film["file"], seconds_of(film["file"]) - back, MEDIA / name)
     with lock:
-        first = pr.get("opening", {}).get("from") != source["id"]
+        first, recap = pr.get("opening", {}).get("from") != source["id"], recap_of(pr)
         pr["opening"] = {"from": source["id"], "back": back, "file": name}
+        if recap:
+            pr["opening"]["recap"] = recap["id"]
         if first:
             keep_clothes(pr, source)
         save_state()
+    if first and recap:
+        set_recap(pr, recap["seconds"])
+
+
+def set_recap(pr, seconds):
+    """Shows the last seconds of the previous episode as the first scene, as they were filmed. seconds = 0 removes that scene."""
+    with lock:
+        opening, seconds = pr.get("opening") or {}, int(number(seconds, 0, LONGEST_TAKE))
+        source = next((x for x in state["projects"] if x["id"] == opening.get("from")), None)
+        film = source and finished(source)
+        old = next((s for s in pr["project"]["scenes"] if s["id"] == opening.get("recap")), None)
+        if old and pr["assets"].get("draft:" + old["id"], {}).get("status") == "working":
+            raise Problem("Wait until the recap is ready.")
+    clip = None
+    if seconds:
+        if not film:
+            raise Problem("Choose a finished video.")
+        length = seconds_of(film["file"])
+        seconds = max(3, min(seconds, int(length)))
+        begin = max(0, length - seconds)
+        # Not with the last moments of the scene before: a cut right after the start becomes the start.
+        cut = begin and near_cut(film["file"], begin + 0.2, 0.2)
+        clip = {"file": film["file"], "start": round(cut or begin, 3), "from": source["project"]["title"] or "Untitled"}
+    with lock:
+        project = json.loads(json.dumps(pr["project"]))
+        scenes = project["scenes"]
+        kept = [s for s in scenes if not old or s["id"] != old["id"]]
+        exact = project["length"] == sum(s["seconds"] for s in scenes)
+        if clip:
+            sid = old["id"] if old else os.urandom(4).hex()
+            kept.insert(0, {"id": sid, "title": "Previously", "prompt": "", "seconds": seconds, "clip": clip})
+            pr["opening"]["recap"] = sid
+        project["scenes"] = kept
+        if exact:  # the recap comes on top of the length that was chosen
+            project["length"] = sum(s["seconds"] for s in kept)
+        set_project(pr, project)
+        if not clip and old:
+            drop_clip(pr, "draft:" + old["id"])
+            pr["opening"].pop("recap", None)
+        save_state()
+        cut_clips(pr)
+
+
+def recap_of(pr):
+    """The scene with the recap, if there is one."""
+    sid = (pr.get("opening") or {}).get("recap")
+    return next((s for s in pr["project"]["scenes"] if s["id"] == sid and s.get("clip")), None)
 
 
 def keep_clothes(pr, source):
@@ -906,7 +955,8 @@ def wanted_pictures(pr, t):
     items, linked, keys = library()["assets"], cast(pr), []
     # The services want a picture, so a take without anybody and anything known still gets the main character.
     pictures = [("lead", x, picture_of(pr, "lead", x)) for x in looks(pr, t, "lead")]
-    if pr.get("opening") and t["scenes"][0] is pr["project"]["scenes"][0]:
+    # It is for the first scene that is filmed. A recap or other existing film may be shown before that.
+    if pr.get("opening") and t["scenes"][0] is next((s for s in pr["project"]["scenes"] if not s.get("clip")), None):
         pictures.append(("opening", None, pr["opening"]["file"]))
     for s in t["scenes"]:
         here = linked[s["id"]]
@@ -1248,7 +1298,7 @@ def view(pr):
                           "outfits": [dict({k: a.get(k) for k in ("about", "status", "error", "file", "ok", "hidden")}, key=key, ready=has_picture(a), scenes=key in used[who],
                                            now=same_clothes(a["about"], pr["project"]["clothes"].get(who, "")))
                                       for key, a in outfits(pr, who, used[who]).items()]} for who in people}
-        return {"opening": pr.get("opening"), "wardrobe": wardrobe, "library": items, "most_angles": MOST_ANGLES, "all_series": [dict(x, ending=x.get("ending", ENDING)) for x in state["series"]],
+        return {"opening": pr.get("opening") and dict(pr["opening"], recap=(recap_of(pr) or {}).get("seconds", 0)), "wardrobe": wardrobe, "library": items, "most_angles": MOST_ANGLES, "all_series": [dict(x, ending=x.get("ending", ENDING)) for x in state["series"]],
                 "ending": dict({"use": "series", "text": ""}, **pr.get("ending", {})), "ending_text": ending_text(pr),
                 "series": pr["series"],
                 "lead": pr.get("lead") if pr.get("lead") in library()["assets"] else "", "questions": questions(pr),
@@ -1746,6 +1796,17 @@ def follow(pr, before, after):
     pr["rev"] += 1  # so that the page shows the new times
 
 
+def near_cut(name, at, near):
+    """The second of the hard cut that is at most so near to a moment of a video, or None."""
+    begin = max(0, at - near)
+    r = subprocess.run([ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-ss", "%.3f" % begin, "-i", str(MEDIA / name), "-t", "%.3f" % (at + near - begin), "-an",
+                        "-vf", "select='gte(scene,0)',metadata=print:file=-", "-f", "null", "-"], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+    found = [(float(b), float(a)) for a, b in re.findall(r"pts_time:([\d.]+)\s+lavfi\.scene_score=([\d.]+)", r.stdout)]
+    usual = sorted(x for x, _ in found)[len(found) // 2] if found else 0
+    score, when = max(found, default=(0, 0))
+    return round(begin + when, 3) if score > max(0.1, 5 * usual) else None
+
+
 def where_cuts(name, scenes):
     """{planned second: real second} for the cuts between the scenes of a take. Looks for the picture that differs most from the one
     before it, near the planned moment. If there is none, takes the quietest moment, so that no word is cut."""
@@ -1753,13 +1814,9 @@ def where_cuts(name, scenes):
     for s in scenes[:-1]:
         at += s["seconds"]
         near = min(1.5, s["seconds"] / 2 - 0.2)
-        r = subprocess.run([ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-ss", "%.3f" % (at - near), "-i", str(MEDIA / name), "-t", "%.3f" % (2 * near), "-an",
-                            "-vf", "select='gte(scene,0)',metadata=print:file=-", "-f", "null", "-"], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
-        found = [(float(b), float(a)) for a, b in re.findall(r"pts_time:([\d.]+)\s+lavfi\.scene_score=([\d.]+)", r.stdout)]
-        usual = sorted(x for x, _ in found)[len(found) // 2] if found else 0
-        score, when = max(found, default=(0, 0))
-        if score > max(0.1, 5 * usual):
-            out[str(at)] = round(at - near + when, 3)
+        cut = near_cut(name, at, near)
+        if cut:
+            out[str(at)] = cut
             continue
         near, step = min(near, 0.8), 800
         r = subprocess.run([ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-ss", "%.3f" % (at - near), "-i", str(MEDIA / name), "-t", "%.3f" % (2 * near), "-vn",
@@ -2377,6 +2434,8 @@ def use_scenario(pr, text, new):
             s["place"] = "auto"
             s.pop("people", None)  # names, as they stand in the text; cast() finds the people
         pr["found"] = people
+        if not new and recap_of(pr):  # a new script for the same episode follows the same recap
+            found["scenes"].insert(0, recap_of(pr))
         length = sum(s["seconds"] for s in found["scenes"])
         set_project(pr, dict(pr["project"], scenes=found["scenes"], length=length, split="auto", aspect=found["aspect"],
                              caption=found["caption"], title=found["title"] or ("New scenario" if new else pr["project"]["title"])))
@@ -2571,7 +2630,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/library":
                 with lock:
                     change_library(pr, body)
-            elif path == "/api/opening":  # {"from": video, "back": seconds}, {"from": None}, or {"next": True} for a new video after this one
+            elif path == "/api/opening":  # {"from": video, "back": seconds}, {"from": None}, {"recap": seconds}, or {"next": True} for a new video after this one
                 source = pr if body.get("next") else find_project(body["from"]) if body.get("from") else None
                 if source:
                     with lock:
@@ -2581,7 +2640,11 @@ class Handler(BaseHTTPRequestHandler):
                             pr = new_project(source, copy=False)
                             save_state()
                     set_opening(pr, source, body.get("back", 0))
+                elif "recap" in body:
+                    set_recap(pr, body["recap"])
                 else:
+                    if recap_of(pr):
+                        set_recap(pr, 0)
                     with lock:
                         pr.pop("opening", None)
                         save_state()

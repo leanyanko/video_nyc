@@ -90,6 +90,8 @@ keeps the main character, the look and the shape of the one you have open. "Some
   the whole video. "Keep for some scenes" saves a new outfit without changing the rest of the video. You can also use your own picture of
   somebody in other clothes. The model only gets the pictures that a part needs. Where somebody changes clothes, the app starts a new
   part, because two pictures of one person in one take get mixed up. If you choose the parts yourself, it asks you to do that.
+- **Recap.** "Begin with a recap" under "Start from the last picture of" plays the last seconds of the previous video first, for free. The picture
+  for the model still goes to the first scene that is filmed.
 - **Existing film.** "Use existing film" in a scene shows a piece of another video of the series there, for example for a flashback. Choose the
   scene, move the start if needed, and the app copies the piece for free, with its own sound. Only the other scenes are filmed.
 - **One place, several scenes.** "Film in one take with" in a scene lets it share a take with an earlier scene, although others are shown

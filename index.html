@@ -133,7 +133,9 @@ dialog::backdrop{background:#0008}
       <label>Shape<select data-p="aspect"><option value="9:16">Vertical 9:16</option><option value="16:9">Wide 16:9</option></select></label>
       <label id="openingPart">Start from the last picture of<select id="openingPick"></select></label>
       <div class="opening" id="opening" hidden><a id="openingLink" target="_blank" title="Open the whole picture"><img id="openingPicture" alt="The picture this video starts from"></a>
-        <div><label>Seconds before the end of that video<input type="number" id="openingBack" min="0" step="0.5"></label><p class="note">Take an earlier moment if the last one is dark or blurred. Clothes come from below, not from this picture.</p></div></div>
+        <div><label>Picture for the model, taken this many seconds before the end<input type="number" id="openingBack" min="0" step="0.5"></label><p class="note">Viewers don't see this picture. The first scene that is filmed keeps its room and places. Take a moment that shows everybody clearly. Clothes come from below.</p></div></div>
+      <div id="recapPart" hidden><label class="tick"><input type="checkbox" id="recapOn"> Begin with a recap (free)</label>
+        <label id="recapLong">Play the last seconds of that video first<input type="number" id="recapSeconds" min="3" max="45" step="1"></label></div>
       <p class="err" id="openingErr" role="alert"></p>
       <fieldset id="clothes"><legend>Clothes in this video. Leave empty for no change.</legend><div id="worn"></div><p class="err" id="wornErr" role="alert"></p></fieldset>
     </div>
@@ -272,7 +274,8 @@ function takes() {
 const sum = () => S.project.scenes.reduce((n, s) => n + s.seconds, 0);
 // Stretch or shorten all scenes in proportion so that they add up to the chosen length.
 function fit() {
-  const all = S.project.scenes, goal = S.project.length, k = goal / sum();
+  // Existing film keeps its length.
+  const all = S.project.scenes.filter(s => !s.clip), fixed = sum() - all.reduce((n, s) => n + s.seconds, 0), goal = S.project.length, k = (goal - fixed) / (sum() - fixed);
   for (const s of all) s.seconds = Math.max(3, Math.min(S.longest, Math.round(s.seconds * k)));
   for (let guard = 0; sum() !== goal && guard < 1000; guard++) {
     const step = Math.sign(goal - sum()), able = all.filter(s => step > 0 ? s.seconds < S.longest : s.seconds > 3);
@@ -544,6 +547,7 @@ function paint() {
     $('e-' + t.id).textContent = asset(q).error || asset(d).error || '';
   });
   const total = sum(), all = p.scenes;
+  const free = all.reduce((n, s) => n + (s.clip ? s.seconds : 0), 0), filmed = all.filter(s => !s.clip).length;
   const long = total > S.longest, lengths = [...new Set([15, 30, 45, 60, 90, 120, p.length])].sort((a, b) => a - b);
   if ($('length') !== document.activeElement || $('length').options.length !== lengths.length)
     $('length').replaceChildren(...lengths.map(n => el('option', {value: n, textContent: `${n} seconds`, selected: n === p.length})));
@@ -552,12 +556,12 @@ function paint() {
   auto.textContent = p.length > S.longest || dressing ? 'Split for best quality' : 'One continuous take';
   manual.textContent = 'I choose the parts';
   $('splitNote').textContent = p.split === 'manual' ? 'Tick “Start a new part here” on the scenes that should begin a part.'
-    : p.length > S.longest ? `${film.title} films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.${dressing ? ' It also starts a new part where somebody changes clothes.' : ''}`
+    : p.length - free > S.longest ? `${film.title} films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.${dressing ? ' It also starts a new part where somebody changes clothes.' : ''}`
     : dressing ? 'A new part starts where somebody changes clothes, so that the model gets only one picture of each person. The price does not change, because it is per second.' : '';
   const off = total !== p.length, text = !total ? 'Add a scene to start.'
     : one ? `${total} seconds, filmed in one continuous take.` : `${total} seconds, filmed in ${list.length} parts and then joined.`;
   $('total').replaceChildren(text, ...(total && off ? [` You chose ${p.length} seconds. `,
-    el('button', {textContent: `Fit the scenes to ${p.length} seconds`, disabled: p.length < 3 * all.length || p.length > S.longest * all.length, onclick: fit})] : []));
+    el('button', {textContent: `Fit the scenes to ${p.length} seconds`, disabled: p.length - free < 3 * filmed || p.length - free > S.longest * filmed, onclick: fit})] : []));
   $('total').className = 'total' + (total && off ? ' off' : '');
   $('clock').replaceChildren(...p.scenes.map(s => { const t = list.find(t => t.scenes.includes(s)); const a = el('a', {href: '#' + S.id, onclick: e => { e.preventDefault(); $('scene-' + s.id).scrollIntoView({behavior: 'smooth'}); }, textContent: s.title, title: `${s.title}, ${s.seconds} seconds`, className: usable('draft:' + t.id) ? 'ready' : ''}); a.style.flex = s.seconds + ' 1 0'; return a; }));
 
@@ -846,11 +850,14 @@ function paintOpening() {
     pick.replaceChildren(el('option', {value: '', textContent: 'No video, start fresh'}), ...films.map(v => el('option', {value: v.id, textContent: v.title || 'Untitled'})));
   }
   if (pick !== document.activeElement) pick.value = S.opening?.from || '';
-  $('opening').hidden = !S.opening;
+  $('opening').hidden = $('recapPart').hidden = !S.opening;
   if (!S.opening) return;
   $('openingLink').href = '/media/' + S.opening.file;
   if ($('openingPicture').getAttribute('src') !== '/media/' + S.opening.file) $('openingPicture').src = '/media/' + S.opening.file;
   if ($('openingBack') !== document.activeElement) $('openingBack').value = S.opening.back;
+  $('recapOn').checked = !!S.opening.recap;
+  $('recapLong').hidden = !S.opening.recap;
+  if ($('recapSeconds') !== document.activeElement) $('recapSeconds').value = S.opening.recap || 8;
 }
 async function openFrom(body) {
   $('openingErr').textContent = '';
@@ -860,6 +867,8 @@ async function openFrom(body) {
 }
 $('openingPick').onchange = e => { e.target.blur(); openFrom({from: e.target.value}); };
 $('openingBack').onchange = e => { e.target.blur(); openFrom({from: S.opening.from, back: +e.target.value}); };
+$('recapOn').onchange = e => openFrom({recap: e.target.checked ? 8 : 0});
+$('recapSeconds').onchange = e => { e.target.blur(); openFrom({recap: Math.max(3, +e.target.value || 8)}); };
 $('nextVideo').onclick = async e => { e.target.disabled = true; if (await openFrom({next: true})) scrollTo(0, 0); e.target.disabled = false; };
 // What somebody wears in this video only. Their avatar in the series stays as it is.
 function paintClothes() {
