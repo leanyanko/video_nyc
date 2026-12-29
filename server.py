@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -176,6 +177,10 @@ def mode():
     return "real" if read_key(service()) else "practice"
 
 
+def table(value):
+    return value if isinstance(value, dict) else {}
+
+
 WHO = r"lead|person:[a-z0-9]+"
 
 
@@ -200,11 +205,11 @@ def clean_project(p):
             # A place from the library, "" for none, or "auto" to find it by the scene's title.
             "place": s["place"] if re.fullmatch(r"auto|place:[a-z0-9]+", str(s.get("place"))) else "",
             # Things that the person switched on or off here. The others are found by the text; see cast().
-            "things": {k: bool(v) for k, v in list(dict(s.get("things") or {}).items())[:50] if re.fullmatch(r"thing:[a-z0-9]+", k)},
+            "things": {k: bool(v) for k, v in list(table(s.get("things")).items())[:50] if re.fullmatch(r"thing:[a-z0-9]+", k)},
             # The same for people: {"lead" or "person:<id>": is in this scene}. The main character is, unless switched off.
-            "people": {k: bool(v) for k, v in list(dict(s.get("people") or {}).items())[:50] if re.fullmatch(WHO, k)},
+            "people": {k: bool(v) for k, v in list(table(s.get("people")).items())[:50] if re.fullmatch(WHO, k)},
             # Who wears something else here than in the rest of the video: {the same keys: outfit, or "avatar" for its clothes}
-            "wears": {k: v for k, v in list(dict(s.get("wears") or {}).items())[:50]
+            "wears": {k: v for k, v in list(table(s.get("wears")).items())[:50]
                       if re.fullmatch(WHO, k) and re.fullmatch(r"avatar|outfit:[a-z0-9]+", str(v))},
         })
     try:
@@ -216,7 +221,7 @@ def clean_project(p):
         "character": text(p.get("character"), 1500), "caption": text(p.get("caption"), 120),
         "aspect": p.get("aspect") if p.get("aspect") in ("9:16", "16:9") else "9:16",
         # What people wear in this video, if not the clothes in their picture: {"lead" or "person:<id>": text}
-        "clothes": {k: text(v, 400) for k, v in list(dict(p.get("clothes") or {}).items())[:50]
+        "clothes": {k: text(v, 400) for k, v in list(table(p.get("clothes")).items())[:50]
                     if re.fullmatch(WHO, k) and str(v).strip()},
         "scenes": scenes, "length": max(5, min(300, length)),
         "split": p.get("split") if p.get("split") in ("auto", "manual") else "manual" if any(s["cut"] for s in scenes) else "auto",
@@ -2035,6 +2040,7 @@ def use_scenario(pr, text, new):
             pr.pop("cover", None)
         for s in found["scenes"]:
             s["place"] = "auto"
+            s.pop("people", None)  # names, as they stand in the text; cast() finds the people
         pr["found"] = people
         length = sum(s["seconds"] for s in found["scenes"])
         set_project(pr, dict(pr["project"], scenes=found["scenes"], length=length, split="auto", aspect=found["aspect"],
@@ -2260,6 +2266,7 @@ class Handler(BaseHTTPRequestHandler):
         except Problem as e:
             self.reply(400, {"error": str(e)})
         except (ValueError, AttributeError, TypeError, KeyError):
+            traceback.print_exc()  # for the Terminal window; the page can't say more
             self.reply(400, {"error": "The app could not read that."})
 
 
