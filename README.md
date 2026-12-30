@@ -16,6 +16,15 @@ It starts in practice mode, which makes colored test video for free. To make rea
 - **fal.ai** (keys: https://fal.ai/dashboard/keys). The same model, billed through fal.ai.
 - **Anthropic** (keys: https://platform.claude.com/settings/keys). Optional: Claude suggests cover texts, writes the texts for your posts and splits scenarios.
 
+## The timeline
+
+A video has three pages: "People and look", "Timeline" and "Subtitles and post". The timeline shows the film in the order it is seen, one
+block for each scene, as wide as the scene is long. Blocks of one color are filmed in one go. A flashback, or anything else that is cut into
+a take, sits above it. Dashed blocks are not filmed yet, the others show their picture.
+
+Press a block to open its scene. Drag it to move it. Before filming that changes the script, afterwards only the cut, for free. Press the
+time scale to play the film from there.
+
 ## Several videos
 
 Each video has its own script, character and takes, and several can be filmed at the same time.
@@ -39,7 +48,7 @@ Prices of Kling in December 2026 are the same on both services: drafts $0.066 pe
 
 ## Other video models
 
-"Video model" under "About the video" chooses who films. Characters and outfits are still made by the same picture models as before, and the
+"Video model" under "People and look" chooses who films. Characters and outfits are still made by the same picture models as before, and the
 scenes, places and outfits stay as they are. All but Kling need a key from fal.ai. Prices are from December 2026:
 
 | Model | Longest take | Size | Price per second |
@@ -96,14 +105,14 @@ keeps the main character, the look and the shape of the one you have open. "Some
 - **Recap.** "Begin with a recap" under "Start from the last picture of" plays the last seconds of the previous video first, for free. The picture
   for the model still goes to the first scene that is filmed.
 - **One room, one take.** Scenes in the same room are filmed in one go, also when a flashback comes between them. A scene with "flashback"
-  in its title, or one that you press "Film it on its own" for, is filmed apart, and the app cuts it in at the right place. The button
-  under the scene takes it back into the take of the others.
-- **Flashbacks and other cuts.** "Put the film together" shows the pieces of the film in order, and everything that was filmed for the
+  in its title, or one that you set to "Filmed on its own", is filmed apart, and the app cuts it in at the right place. "Filmed with the others"
+  takes it back into their take.
+- **Flashbacks and other cuts.** The timeline shows the pieces of the film in order, and below it is everything that was filmed for the
   video, older takes too. Stop the film at a moment and press "Put a clip in here". The talk can go on while the clip is seen, or the film
   waits and the clip plays with its own sound. Pieces can be moved, shortened, divided and taken out. All of it is free and can be undone,
   and the film joins itself after each change.
 - **The next episode in the same setup.** "Next episode from the last picture" makes a new video that goes on where the open one ends: same
-  room, places and clothes. Any video can also start from another one under "About the video", and from an earlier moment if the last picture
+  room, places and clothes. Any video can also start from another one under "People and look", and from an earlier moment if the last picture
   is dark or blurred. The model gets the picture as a guide for the first shot, so expect a close match rather than the same frame.
 - **Places.** Scenes with the name of a place in their title use its picture. You can also choose the place for each scene.
   Up to five pictures from different angles help the model keep a room the same.
@@ -115,7 +124,7 @@ fill what is left. The page shows the count and says what did not fit. Pictures 
 
 ## Subtitles, end screen, cover picture and texts
 
-They appear under the scenes when a video is finished (filmed in one take, or joined).
+They are on the page "Subtitles and post" when a video is finished (filmed in one take, or joined).
 
 - **English subtitles.** The speech is turned into text on your computer, for free, by NVIDIA Parakeet TDT 0.6B v2
   (CC-BY-4.0), run with sherpa-onnx. The first time it downloads about 480 MB. You can correct the lines. The

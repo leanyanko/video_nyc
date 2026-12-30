@@ -741,6 +741,19 @@ def shown_piece(x):
     return dict(x, file=file, start=round(begin, 3), seconds=round(max(0, x["start"] + x["seconds"] - skipped - begin), 3), sharp=sharp, ready=(MEDIA / file).is_file())
 
 
+def scenes_in(pr, x):
+    """[[scene id, from, to]]: the scenes that a piece of timeline() shows, in seconds of what the page plays of it."""
+    if x.get("recap") or not x.get("take"):
+        return []
+    end, late = x["start"] + x["seconds"], x["seconds"] - shown_piece(x)["seconds"] if x.get("file") else 0
+    out = []
+    for sid, p in scene_pieces(pr).items():
+        begins, ends = max(p["from"], x["start"] + late), min(p["to"], end)
+        if p["take"]["id"] == x["take"] and ends - begins > 0.3:
+            out.append([sid, round(begins - x["start"] - late, 3), round(ends - x["start"] - late, 3)])
+    return sorted(out, key=lambda y: y[1])
+
+
 def change_edit(pr, rows):
     """Cuts the film in another way. rows as in timeline(), but with the files and the times that the page shows. None = the parts in
     the order of the story again."""
@@ -1493,7 +1506,7 @@ def view(pr):
                 "apis": [dict(a, id=n, saved=bool(read_key(n)), video=n in SERVICES) for n, a in APIS.items()],
                 "id": pr["id"], "rev": pr["rev"], "projects": projects, "project": pr["project"], "starts": pr["starts"], "roots": roots(pr), "apart": pr.get("apart", []), "assets": assets,
                 "edited": pr.get("edit") is not None, "footage": footage(pr, True),
-                "timeline": [dict(shown_piece(x), over=shown_piece(x["over"]) if x.get("over") else None) for x in timeline(pr)], "mode": mode(),
+                "timeline": [dict(shown_piece(x), over=shown_piece(x["over"]) if x.get("over") else None, scenes=scenes_in(pr, x)) for x in timeline(pr)], "mode": mode(),
                 "prices": dict(SERVICES[service()]["prices"], draft=MODELS[model_of(pr)]["draft"]), "service": service(),
                 "models": [dict({k: v for k, v in m.items() if k != "picture"}, id=n, ready=mode() == "practice" or n == "kling" or bool(read_key("fal"))) for n, m in MODELS.items()],
                 "keys": [n for n in SERVICES if read_key(n)], "longest": longest(pr), "longest_scene": LONGEST_TAKE}
@@ -2661,7 +2674,7 @@ def start(pr, kind, ids):
             linked = cast(pr)
             seen = {k for i in filmed for s in take_by_id(pr, i)["scenes"] for k in linked[s["id"]]["present"] if look(pr, k, s) is None}
             if any(undecided(pr, who) for who in seen):
-                raise Problem("Look at the picture under “Clothes in this video” first: use it or remove it.")
+                raise Problem("Look at the new outfit under “People and look” first: use it or remove it.")
     keys = [kind] if kind in WHOLE else [kind + ":" + take_by_id(pr, i)["id"] for i in ids]
     with lock:
         for key in keys:
