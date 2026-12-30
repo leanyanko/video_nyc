@@ -96,7 +96,7 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
 .whoIs>summary{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center;list-style:none;margin-bottom:6px}.whoIs>summary::-webkit-details-marker{display:none}.whoIs .p{display:flex;gap:6px;align-items:center}.whoIs .p img{width:34px;height:34px;border-radius:50%;object-fit:cover;object-position:top}.whoIs .edit{text-decoration:underline;font-size:14px;color:var(--soft)}
 .way{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;margin-bottom:12px}.take .way button{margin:0;border:0;border-radius:0;padding:7px 14px;color:var(--soft)}.take .way button[aria-pressed=true]{background:var(--taxi);color:#1c2420;font-weight:600}
 .desk.filmed .panel{display:flex;flex-direction:column}.desk.filmed #pieces{order:-1}.desk.filmed .piece{border:0;padding:0 0 14px}
-#footage{margin-top:28px}.again{margin-bottom:4px}.desk:not(.filmed) .again{grid-column:1/-1;order:-1}.takeBox .frame:not(:has(video)){aspect-ratio:auto;height:64px;padding:0 10px}
+#footage{margin-top:28px}.again{margin-bottom:4px}.photoRow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:8px 0}.photoRow b{min-width:80px;font-weight:600}.photos{align-items:center;gap:8px;margin:0 0 4px}.photos img{object-position:50% 20%;display:block}.photos span button{position:absolute;top:-7px;right:-7px;margin:0!important;padding:0;width:22px;height:22px;line-height:1;border-radius:50%}.angles.photos .plus{position:static;margin:0;width:auto;height:auto;padding:5px 10px;border-radius:7px;line-height:1.4}.who .photos{flex-basis:100%}.who .photos img{width:56px;height:56px}.desk:not(.filmed) .again{grid-column:1/-1;order:-1}.takeBox .frame:not(:has(video)){aspect-ratio:auto;height:64px;padding:0 10px}
 @media(max-width:760px){.posts{grid-template-columns:1fr}.pair{grid-template-columns:1fr}.pair .frame{max-width:240px}.heroGrid{grid-template-columns:110px 1fr;gap:14px}.setup{grid-template-columns:1fr}.take,.desk.filmed{grid-template-columns:minmax(0,1fr)}.desk.filmed #cutting{max-width:280px}.take .frame{max-width:240px}}
 @media(max-width:1000px){.page{display:block}.side{position:static;height:auto;padding:20px 24px 0;border-right:0}#openList{display:block;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sideIn{display:none;padding-bottom:16px;border-bottom:1px solid var(--line)}.side.open .sideIn{display:flex}#videos{max-height:50vh}}
@@ -1062,7 +1062,7 @@ function paintLibrary() {
       const person = a.key.startsWith('person'), thing = a.key.startsWith('thing'), busy = a.status === 'working';
       return el('div', {className: 'card'},
         el('div', {className: 'frame'}, busy ? 'Making the picture…' : pictured(a) ? el('img', {src: '/media/' + a.file, alt: ''}) : 'No picture yet'),
-        ...(a.more.length && (!person || a.own) ? [el('div', {className: 'angles'}, ...a.more.map(f => el('span', {}, el('img', {src: '/media/' + f, alt: 'Another angle'}),
+        ...(person && a.own && a.file ? [photoStrip(a)] : a.more.length && !person ? [el('div', {className: 'angles'}, ...a.more.map(f => el('span', {}, el('img', {src: '/media/' + f, alt: 'Another angle'}),
           el('button', {textContent: '×', title: 'Remove this picture', ariaLabel: 'Remove this picture', onclick: () => change({action: 'remove-angle', key: a.key, file: f})}))))] : []),
         ...(a.key === S.lead ? [el('p', {className: 'tag', textContent: 'Main character of this video'})] : a.only ? [el('p', {className: 'tag', textContent: 'Only in this video'})] : []),
         el('label', {}, person || thing ? 'Name, as in the scenario' : 'Place', el('input', {value: a.name, maxLength: 60, oninput: e => editItem(a, 'name', e.target.value)})),
@@ -1071,8 +1071,8 @@ function paintLibrary() {
           ...[['', 'Nobody in particular'], ...S.library.filter(x => x.key.startsWith('person')).map(x => [x.key, named(x)])].map(([value, textContent]) => el('option', {value, textContent, selected: value === (a.owner || '')}))))] : []),
         ...(person && !(a.own && pictured(a)) ? [el('button', {textContent: `${pictured(a) ? 'Make again' : 'Make a picture'} (${money(S.prices.character)})`, disabled: busy,
           onclick: async () => { clearTimeout(itemTimer[a.key]); delete itemTimer[a.key]; await change({action: 'edit', key: a.key, name: a.name, about: a.about}); if (!$('libraryErr').textContent) change({action: 'make', key: a.key}); }})] : []),
-        el('button', {textContent: pictured(a) ? 'Change picture' : 'Use my picture', disabled: busy, onclick: () => { itemFor = a.key; itemAngle = false; $('itemFile').multiple = false; $('itemFile').click(); }}),
-        ...((!person || a.own) && pictured(a) && a.more.length < S.most_angles - 1 ? [el('button', {className: person && !a.more.length ? 'main' : '', textContent: person ? `Add more photos (${a.more.length + 1} of ${S.most_angles})` : 'Add other angles', disabled: busy, onclick: () => { itemFor = a.key; itemAngle = true; $('itemFile').multiple = true; $('itemFile').click(); }})] : []),
+        ...(person && a.own && a.file ? [] : [el('button', {textContent: pictured(a) ? 'Change picture' : 'Use my picture', disabled: busy, onclick: () => { itemFor = a.key; itemAngle = false; $('itemFile').multiple = false; $('itemFile').click(); }})]),
+        ...(!person && pictured(a) && a.more.length < S.most_angles - 1 ? [el('button', {textContent: 'Add other angles', disabled: busy, onclick: () => { itemFor = a.key; itemAngle = true; $('itemFile').multiple = true; $('itemFile').click(); }})] : []),
         ...(a.only ? [el('button', {textContent: 'Keep for the series', onclick: () => change({action: 'keep', key: a.key})})] : []),
         el('button', {textContent: 'Remove', disabled: busy, onclick: () => change({action: 'remove', key: a.key})}),
         ...(person && a.own && pictured(a) ? [el('p', {className: 'note', textContent: 'Face, hair and age come from the photos. New photos count from the next filming.'})] : []),
@@ -1114,23 +1114,32 @@ function paintLibrary() {
 // The people of a take of whom there are real photos, with a button to add more right where the scene is.
 function paintPhotos(t) {
   const box = $('ph-' + t.id), here = S.library.filter(a => a.key.startsWith('person') && a.own && a.file && t.scenes.some(s => S.cast[s.id]?.people.includes(a.key) || (a.key === S.lead && S.cast[s.id]?.present.includes('lead'))));
-  const now = JSON.stringify(here.map(a => [a.key, a.name, a.more.length]));
+  const now = JSON.stringify(here.map(a => [a.key, a.name, a.file, a.more]));
   if (box.dataset.now === now) return;
   box.dataset.now = now;
-  box.replaceChildren(...here.map(a => el('button', {disabled: a.more.length >= S.most_angles - 1, title: 'Your own photos: front, side, a smile, other light. The more there are, the better the face is kept.',
-    textContent: `+ Photos of ${named(a)} (${a.more.length + 1} of ${S.most_angles})`, onclick: () => { itemFor = a.key; itemAngle = true; $('itemFile').multiple = true; $('itemFile').click(); }})));
+  box.replaceChildren(...here.map(a => el('div', {className: 'photoRow'}, el('b', {textContent: named(a)}), photoStrip(a))));
+}
+// All photos of somebody: press one to see it large, × takes it away. The last one can only be changed for another.
+function photoStrip(a) {
+  const files = [a.file, ...a.more], ask = more => { itemFor = a.key; itemAngle = more; $('itemFile').multiple = more; $('itemFile').click(); };
+  return el('div', {className: 'angles photos'}, ...files.map((f, i) => el('span', {},
+    el('a', {href: '/media/' + f, target: '_blank', title: 'Open this photo'}, el('img', {src: '/media/' + f, alt: `Photo ${i + 1} of ${named(a)}`})),
+    ...(files.length > 1 ? [el('button', {textContent: '×', title: 'Remove this photo', ariaLabel: `Remove photo ${i + 1} of ${named(a)}`, onclick: async e => { e.target.parentNode.style.opacity = .3; e.target.disabled = true; await change({action: 'remove-angle', key: a.key, file: f}); e.target.parentNode.style.opacity = ''; e.target.disabled = false; if (tab === 'film') show($('libraryErr').textContent); }})] : []))),
+    ...(files.length < S.most_angles ? [el('button', {className: 'plus', title: 'Your own photos: front, side, a smile, other light', textContent: `+ Photos (${files.length} of ${S.most_angles})`, onclick: () => ask(true)})] : []),
+    ...(files.length === 1 ? [el('button', {className: 'plus', textContent: 'Change', onclick: () => ask(false)})] : []));
 }
 function paintWho(s, linked, byKey) {
   const box = $('wh-' + s.id), people = S.library.filter(a => a.key.startsWith('person') && a.key !== S.lead);
   const short = x => x.length > 60 ? x.slice(0, 57) + '…' : x;
+  const photosOf = who => { const a = byKey[who === 'lead' ? S.lead : who]; return a?.own && a.file ? [a.file, ...a.more] : null; };
   const rows = [['lead', byKey[S.lead] ? named(byKey[S.lead]) : 'Main character'], ...people.map(a => [a.key, named(a)])].map(([who, name]) => {
     const here = s.people?.[who] ?? (linked.present || []).includes(who), w = S.wardrobe[who], text = S.project.clothes?.[who] || '';
-    if (!here || !w?.avatar) return {who, name, here, options: []};
+    if (!here || !w?.avatar) return {who, name, here, options: [], photos: here && photosOf(who)};
     const used = w.outfits.find(a => a.key === w.used), saved = w.outfits.filter(a => a.ok && a.ready && a !== used);
     const options = [['', text ? 'As in the whole video: ' + short(text) : 'As in the whole video: the clothes of the avatar'],
       ...saved.map(a => [a.key, short(a.about)]), ...(text ? [['avatar', 'The clothes of the avatar']] : [])];
     const now = options.some(([k]) => k === s.wears?.[who]) ? s.wears[who] : '';
-    return {who, name, here, options, now, file: now && now !== 'avatar' ? saved.find(a => a.key === now).file : now ? w.avatar : used?.file || w.avatar};
+    return {who, name, here, options, now, photos: photosOf(who), file: now && now !== 'avatar' ? saved.find(a => a.key === now).file : now ? w.avatar : used?.file || w.avatar};
   });
   const now = JSON.stringify(rows);
   if (box.dataset.now === now) return;
@@ -1147,7 +1156,7 @@ function paintWho(s, linked, byKey) {
       later();
     }}, ...x.options.map(([value, textContent]) => el('option', {value, textContent, selected: value === x.now})));
     pick.dataset.spot = 'pick ' + x.who;
-    return el('div', {className: 'one'}, el('label', {}, tick, x.name), ...(x.options.length ? [el('img', {src: '/media/' + x.file, alt: ''})] : []), ...(x.options.length > 1 ? [pick] : []));
+    return el('div', {className: 'one'}, el('label', {}, tick, x.name), ...(x.options.length ? [el('img', {src: '/media/' + x.file, alt: ''})] : []), ...(x.options.length > 1 ? [pick] : []), ...(x.photos ? [photoStrip(byKey[x.who === 'lead' ? S.lead : x.who])] : []));
   }));
   if (spot) [...box.querySelectorAll('[data-spot]')].find(e => e.dataset.spot === spot)?.focus({preventScroll: true});
 }

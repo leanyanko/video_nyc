@@ -637,11 +637,13 @@ def use_lead(pr, key):
         pr["lead_text"] = pr["project"]["character"]
 
 
-def keep_filmed(change):
+def keep_filmed(change, who=None):
     """Calls change(), which words prompts differently or adds photos of somebody. What is filmed already stays accepted, so nobody
-    has to film a good take again. The change counts from the next filming on."""
+    has to film a good take again. The change counts from the next filming on. who = the person it is about, if it is only one."""
     fitting = []
     for pr in state["projects"]:
+        if who and pr.get("lead") != who and not any(who in x["people"] for x in cast(pr).values()):
+            continue
         here = {"draft:" + t["id"] for t in takes(pr)}
         for k, a in pr["assets"].items():
             if k in here and a.get("file") and signature(pr, k) in (a.get("made_from"), a.get("accepted")):
@@ -2665,8 +2667,11 @@ def use_library_picture(pr, key, title, raw, angle):
         if angle and item.get("file") and (item.get("own") or not key.startswith("person:")):
             if len(item.get("more", [])) >= MOST_ANGLES - 1:
                 raise Problem("This can have %d pictures." % MOST_ANGLES)
+            if any((MEDIA / f).is_file() and (MEDIA / f).read_bytes() == (MEDIA / name).read_bytes() for f in [item["file"]] + item.get("more", [])):
+                (MEDIA / name).unlink()
+                raise Problem("This picture is here already.")
             if key.startswith("person:"):
-                keep_filmed(lambda: item.setdefault("more", []).append(name))
+                keep_filmed(lambda: item.setdefault("more", []).append(name), key)
             else:
                 item.setdefault("more", []).append(name)
         else:
@@ -2705,8 +2710,16 @@ def change_library(pr, body):
         if body.get("file") in files and len(files) > 1:
             files.remove(body["file"])
             def without_it():
-                item["file"], item["more"] = files[0], files[1:]
-            keep_filmed(without_it) if key.startswith("person:") else without_it()
+                old, item["file"], item["more"] = item["file"], files[0], files[1:]
+                if key.startswith("person:") and old != files[0]:  # still the same person, so outfits and videos go along
+                    for a in library()["assets"].values():
+                        if a.get("base") == old:
+                            a["base"] = files[0]
+                    for x in state["projects"]:
+                        hero = x["assets"].get("character", {})
+                        if x.get("lead") == key and hero.get("file") == old:
+                            hero["file"] = files[0]
+            keep_filmed(without_it, key) if key.startswith("person:") else without_it()
     elif action == "make" and key.startswith("person:"):
         make_avatar(pr, key)
     else:
