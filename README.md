@@ -86,7 +86,7 @@ the video by the app in step 3.
 
 A series holds videos that share people, places and things. Every video belongs to one, and "+ New series" starts another.
 The list on the left shows the videos of the open series; press one to open it. In a narrow window the list is behind the "Episodes" button.
-Tick "Instagram" or "YouTube" under a video once you have published it there. The app does not publish anything itself. "Show" above the
+Tick "Instagram" or "YouTube" under a video once you have published it there. A public post from the app ticks "YouTube" itself. "Show" above the
 list leaves only the videos that are unpublished (on neither), not on Instagram, not on YouTube, or missing on one or both. A new video
 keeps the main character, the look and the shape of the one you have open. "Someone from this series" makes any of its people the main character.
 
@@ -142,6 +142,16 @@ They are on the page "Subtitles and post" when a video is finished (filmed in on
 - **Texts for your post**, written by Claude with your Anthropic key: a caption with up to 5 hashtags for Instagram, and a title,
   description and tags for YouTube. You can change them, and the page counts characters the way each platform does. Writing
   sends the script, the subtitles and the cover text to Anthropic and costs a few cents. The previous texts can be brought back.
+- **Post to YouTube.** The button sends the finished video with its title, description, tags and cover to your channel: private,
+  unlisted or public. Nothing is posted without pressing it. The app marks the video as made with AI, as YouTube asks, and as not made for
+  kids. If the connection breaks, it goes on where it stopped. YouTube takes own covers only from channels confirmed with a phone number.
+
+  Set it up once in "API settings", with the Google account of your channel:
+  1. In https://console.cloud.google.com/apis/library/youtube.googleapis.com make a project and switch on "YouTube Data API v3". It is free.
+  2. In https://console.cloud.google.com/auth/overview/personal create a client for personal use in the same project (type "Desktop app").
+  3. Paste its client ID and secret into the app, press "Connect YouTube", choose the channel and allow both permissions.
+
+  With an ordinary project in "Testing" instead of a personal one, Google ends the sign-in every 7 days, and you connect again.
 
 The letters are Montserrat, under the SIL Open Font License (OFL.txt).
 

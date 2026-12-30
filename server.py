@@ -6,7 +6,9 @@ requirements.txt, which start.command installs.
 """
 import array
 import base64
+import functools
 import hashlib
+import html
 import json
 import os
 import re
@@ -25,6 +27,7 @@ from pathlib import Path
 
 import finish
 import scenario
+import youtube
 from finish import Problem
 
 HERE = Path(__file__).resolve().parent
@@ -1651,6 +1654,7 @@ def signature(pr, key):
 
 def view(pr):
     with lock:
+        posted = post_view(pr)
         ids = {t["id"] for t in takes(pr)}
         assets = {}
         for key, a in pr["assets"].items():
@@ -1684,7 +1688,7 @@ def view(pr):
                 "cast": cast(pr), "changes": changes(pr) if pr["project"]["split"] == "auto" else {}, "pictures": {t["id"]: picture_count(pr, t) for t in takes(pr)}, "finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
                 "post": clean_post(pr.get("post", {})), "old_post": "old_post" in pr,
                 "post_limits": dict(finish.POST_LIMITS, hashtags=finish.INSTAGRAM_HASHTAGS),
-                "claude": bool(read_key("anthropic")),
+                "claude": bool(read_key("anthropic")), "youtube": posted,
                 "apis": [dict(a, id=n, saved=bool(read_key(n)), video=n in SERVICES) for n, a in APIS.items()],
                 "id": pr["id"], "rev": pr["rev"], "projects": projects, "project": pr["project"], "starts": pr["starts"], "roots": roots(pr), "apart": pr.get("apart", []), "assets": assets,
                 "edited": pr.get("edit") is not None, "footage": footage(pr, True),
@@ -1692,6 +1696,195 @@ def view(pr):
                 "prices": dict(SERVICES[service()]["prices"], draft=MODELS[model_of(pr)]["draft"]), "service": service(),
                 "models": [dict({k: v for k, v in m.items() if k != "picture"}, id=n, ready=mode() == "practice" or n == "kling" or bool(read_key("fal"))) for n, m in MODELS.items()],
                 "keys": [n for n in SERVICES if read_key(n)], "longest": longest(pr), "longest_scene": LONGEST_TAKE}
+
+
+# ---------- posting to YouTube ----------
+
+PARCELS = DATA / "posting"  # copies of what is being uploaded, because the originals can be made again meanwhile
+account = youtube.Account(lambda: read_key("youtube"), lambda text: write_key("youtube", text))
+looking = {}  # id of a video on YouTube -> when the app last asked about it
+
+
+def postable(pr):
+    """The finished versions of a video, the best one for a post first: [{"file", "name", "height"}]."""
+    video, out = finished(pr), []
+    if not video or mode() != "real":
+        return out
+    for key, name in (("ending", "With the end screen"), ("subtitles", "With subtitles")):
+        a = pr["assets"].get(key, {})
+        if a.get("file") and a.get("mode") == "real" and a.get("status") == "ready" and signature(pr, key) in (a.get("made_from"), a.get("accepted")):
+            if key == "ending" and not ending_text(pr):
+                continue
+            out.append({"file": a["file"], "name": name + (" and subtitles" if key == "ending" and ending_source(pr) != video["file"] else "")})
+    out.append({"file": video["file"], "name": "Only the video"})
+    return [dict(x, height=min(video_size(x["file"]))) for x in out if (MEDIA / x["file"]).is_file()]
+
+
+@functools.lru_cache(maxsize=2000)
+def video_size(name):  # a file never changes under the same name
+    return picture_size(MEDIA / name)
+
+
+def post_view(pr):
+    y = pr.get("youtube", {})
+    job = y.get("job")
+    return dict(account.shown(), privacy=state.get("youtube_privacy", "private"), files=postable(pr), posts=y.get("posts", []),
+                job=job and {k: job.get(k) for k in ("status", "error", "sent", "size", "title", "privacy")})
+
+
+def post_to_youtube(pr, body):
+    """Starts the upload that the person asked for. Nothing else in the app calls this."""
+    with lock:
+        y = pr.setdefault("youtube", {})
+        old, privacy = y.get("job"), body.get("privacy")
+        if old and old["status"] == "working":
+            raise Problem("This video is being uploaded already.")
+        if not account.shown()["connected"]:
+            raise Problem("Connect YouTube first.")
+        if privacy not in youtube.PRIVACY:
+            raise Problem("Choose who can see it.")
+        if body.get("file") not in [x["file"] for x in postable(pr)]:
+            raise Problem("This version was made again meanwhile. Look at the new one, then post it.")
+        if any(x["file"] == body["file"] and not x.get("gone") for x in y.get("posts", [])) and not body.get("again"):
+            raise Problem("This version is on YouTube already.")
+        texts = clean_post(pr.get("post", {}))
+        made = youtube.video_body(texts["title"], texts["description"], texts["tags"], privacy)
+        if not made["snippet"]["title"]:
+            raise Problem("Write a YouTube title first.")
+        if len(made["snippet"]["title"]) > finish.POST_LIMITS["title"] or len(made["snippet"]["description"]) > finish.POST_LIMITS["description"]:
+            raise Problem("The title or the description is too long for YouTube.")
+        cover = pr["assets"].get("cover", {})
+        if old and old["file"] == body["file"] and old["body"] == made and old.get("address") and (PARCELS / old["video"]).is_file():
+            y["job"] = dict(old, status="working", error=None)  # goes on where it stopped
+        else:
+            PARCELS.mkdir(exist_ok=True)
+            parcel = "%s-%d" % (pr["id"], time.time() * 1000)
+            shutil.copyfile(MEDIA / body["file"], PARCELS / (parcel + ".mp4"))
+            if cover.get("file") and cover.get("mode") == "real" and (MEDIA / cover["file"]).is_file():
+                shutil.copyfile(MEDIA / cover["file"], PARCELS / (parcel + ".jpg"))
+            before = old and ({k: old[k] for k in ("address", "size", "file", "privacy", "video", "title")} if old.get("address") else old.get("before"))
+            if old and old.get("video") and not (before and before["video"] == old["video"]):
+                drop_parcel(old["video"])
+            y["job"] = {"status": "working", "error": None, "file": body["file"], "video": parcel + ".mp4", "body": made, "sent": 0,
+                        "size": (PARCELS / (parcel + ".mp4")).stat().st_size, "title": made["snippet"]["title"], "privacy": privacy,
+                        "before": before}
+        state["youtube_privacy"] = privacy
+        save_state()
+    pool.submit(upload, pr)
+
+
+def drop_parcel(name):
+    for ending in (".mp4", ".jpg"):
+        (PARCELS / name).with_suffix(ending).unlink(missing_ok=True)
+
+
+def on_youtube(pr, job, video):
+    """Writes down that a video is on the channel now."""
+    has_cover = (PARCELS / job["video"]).with_suffix(".jpg").is_file()
+    with lock:
+        y = pr["youtube"]
+        y.setdefault("posts", []).append({"id": video["id"], "file": job["file"], "title": job["title"], "at": int(time.time()), "privacy": job["privacy"],
+                                          "cover": "waiting" if has_cover else None, "picture": job["video"][:-4] + ".jpg"})
+        if job["privacy"] == "public":
+            pr["published"] = sorted(set(pr.get("published", [])) | {"youtube"})
+        save_state()
+    (PARCELS / job["video"]).unlink(missing_ok=True)
+
+
+def upload(pr):
+    job = pr["youtube"]["job"]
+    try:
+        before = job.get("before")
+        if before:  # an earlier upload stopped; if all of it did arrive after all, a second one would be a copy
+            try:
+                video, _ = youtube.arrived(account, before["address"], before["size"])
+            except youtube.Refused as e:
+                if e.lost or e.gone:
+                    raise
+                video = None  # YouTube threw the unfinished upload away
+            if video and video.get("id"):
+                on_youtube(pr, before, video)
+                drop_parcel(job["video"])
+                raise Problem("The earlier upload did reach YouTube, so the app did not send the video again. You find it below.")
+            with lock:
+                job["before"] = None
+            drop_parcel(before["video"])
+        if not job.get("address"):
+            address = youtube.begin_upload(account, job["body"], job["size"])
+            with lock:
+                job["address"] = address
+                save_state()
+        video = youtube.send(account, job["address"], PARCELS / job["video"], lambda n: job.update(sent=n))
+        on_youtube(pr, job, video)
+        with lock:
+            pr["youtube"]["job"] = None
+            save_state()
+    except Exception as e:
+        with lock:
+            job.update(status="failed", error=str(e) or type(e).__name__)
+            if isinstance(e, Problem):
+                pr["youtube"]["job"] = {"status": "failed", "error": str(e), "file": None, "body": None}
+            elif isinstance(e, youtube.Refused) and e.code in (404, 410):
+                job["address"] = None  # the unfinished upload is gone, so the next try starts anew
+            save_state()
+        return
+    look_at_youtube(pr)
+
+
+def look_at_youtube(pr):
+    """Asks YouTube who can see the posted videos now, and sends the cover once the video is ready for it."""
+    for x in list(pr.get("youtube", {}).get("posts", [])):
+        with lock:
+            if x.get("gone") or time.time() - looking.get(x["id"], 0) < 60 or (x["privacy"] == "public" and x.get("cover") != "waiting"):
+                continue
+            looking[x["id"]] = time.time() + (3600 if x.get("cover") == "waiting" else 0)  # one worker for each cover
+        try:
+            for wait in [2, 5, 10, 20] + [30] * 60:
+                now = youtube.look(account, x["id"])
+                with lock:
+                    if now is None and time.time() - x["at"] > 600:
+                        x["gone"] = True
+                    elif now:
+                        if now["privacy"] in youtube.PRIVACY:
+                            x["privacy"] = now["privacy"]
+                        if now["privacy"] == "public":
+                            pr["published"] = sorted(set(pr.get("published", [])) | {"youtube"})
+                    save_state()
+                if x.get("cover") != "waiting" or x.get("gone"):
+                    break
+                if now and now["processing"] in ("succeeded", "failed", "terminated"):
+                    send_cover(x)
+                    break
+                time.sleep(wait / (20 if youtube.STAND_IN else 1))
+        except youtube.Refused as e:
+            print("YouTube:", e)
+        except Exception:
+            traceback.print_exc()
+        finally:
+            looking[x["id"]] = time.time()
+
+
+def send_cover(x):
+    picture = PARCELS / x["picture"]
+    try:
+        youtube.set_cover(account, x["id"], picture.read_bytes())
+        result = "sent"
+    except youtube.Refused as e:
+        if e.lost or e.gone:
+            raise  # it stays "waiting", and the app tries again when the video is opened
+        result = "YouTube did not take the cover. %s" % ("It accepts own covers only from channels confirmed with a phone number." if e.code == 403 else e)
+    except OSError:
+        result = "The cover picture was not there any more."
+    with lock:
+        x["cover"] = result
+        save_state()
+    picture.unlink(missing_ok=True)
+
+
+def after_restart(pr):
+    job = pr.get("youtube", {}).get("job")
+    if job and job["status"] == "working":
+        job.update(status="failed", error="The app was closed during the upload. Press “Post to YouTube” again, and it goes on where it stopped.")
 
 
 # ---------- the video services ----------
@@ -1743,10 +1936,13 @@ def call(name, url, body=None, tries=1):
 
 
 def write_key(name, key):
-    key_file(name).unlink(missing_ok=True)
-    if key:
-        with os.fdopen(os.open(key_file(name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
-            f.write(key)
+    if not key:
+        return key_file(name).unlink(missing_ok=True)
+    new = key_file(name).with_suffix(".new")
+    new.unlink(missing_ok=True)
+    with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(key)
+    new.replace(key_file(name))
 
 
 def check_key(name):
@@ -2932,6 +3128,18 @@ class Handler(BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if not self.allowed():
             return self.reply(403, {"error": "Not allowed."})
+        if path == "/youtube":  # the button that opens Google's page for signing in
+            try:
+                where = account.begin("http://127.0.0.1:%d" % PORT)
+            except youtube.Refused as e:
+                return self.message(str(e))
+            return self.reply(302, b"", "text/plain", [("Location", where)])
+        if path == "/" and "state=" in query and ("code=" in query or "error=" in query):  # Google sends the person back
+            try:
+                account.finish({k: v[0] for k, v in urllib.parse.parse_qs(query).items()})
+            except youtube.Refused as e:
+                return self.message(str(e))
+            return self.message("YouTube is connected to the channel “%s”. You can close this tab and go back to One Minute." % account.shown()["channel"])
         if path == "/":
             return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/state":
@@ -2945,6 +3153,11 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(404, {"error": "Not found."})
 
     do_HEAD = do_GET
+
+    def message(self, text):
+        self.reply(200, ("<!doctype html><meta charset=utf-8><title>One Minute</title><meta name=viewport content='width=device-width'>"
+                         "<style>:root{color-scheme:light dark}body{font:18px/1.5 system-ui;max-width:34em;margin:20vh auto;padding:0 20px}</style>"
+                         "<p>%s</p><script>history.replaceState(null,'','/')</script>" % html.escape(text)).encode(), "text/html; charset=utf-8")
 
     def send_media(self, path, kind):
         size = path.stat().st_size
@@ -3014,7 +3227,7 @@ class Handler(BaseHTTPRequestHandler):
                 with lock:
                     pr = new_project(pr, bool(body.get("copy")))
                     save_state()
-            elif path == "/api/published":  # a mark that the person sets by hand; the app doesn't publish anything
+            elif path == "/api/published":  # a mark that the person sets by hand; posting from the app sets it too
                 if body.get("where") not in PLACES_TO_PUBLISH:
                     raise Problem("Choose Instagram or YouTube.")
                 with lock:
@@ -3112,6 +3325,20 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/key":
                 note = change_key(str(body.get("service")), str(body.get("key") or "").strip(), bool(body.get("remove")))
                 return self.reply(200, dict(view(pr), note=note))
+            elif path == "/api/youtube":
+                what = body.get("do")
+                if what == "client":
+                    account.save_client(str(body.get("client") or "").strip(), str(body.get("secret") or "").strip())
+                elif what == "disconnect":
+                    account.disconnect()
+                elif what == "forget":
+                    account.forget()
+                elif what == "post":
+                    post_to_youtube(pr, body)
+                elif what == "look":
+                    pool.submit(look_at_youtube, pr)
+                else:
+                    raise Problem("Unknown step.")
             elif path == "/api/film-with":
                 if body.get("service") not in SERVICES:
                     raise Problem("Choose a video service.")
@@ -3123,7 +3350,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.reply(404, {"error": "Not found."})
             self.reply(200, view(pr))
-        except Problem as e:
+        except (Problem, youtube.Refused) as e:
             self.reply(400, {"error": str(e)})
         except (ValueError, AttributeError, TypeError, KeyError):
             traceback.print_exc()  # for the Terminal window; the page can't say more
@@ -3149,6 +3376,7 @@ if __name__ == "__main__":
         settle(item)
     for item in state["projects"]:
         cuts_from_scenes(item)
+        after_restart(item)
     save_state()
     start_first_series()
     remember_lead_texts()
