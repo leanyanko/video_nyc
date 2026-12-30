@@ -116,10 +116,13 @@ keeps the main character, the look and the shape of the one you have open. "Some
   is dark or blurred. The model gets the picture as a guide for the first shot, so expect a close match rather than the same frame.
 - **Places.** Scenes with the name of a place in their title use its picture. You can also choose the place for each scene.
   Up to five pictures from different angles help the model keep a room the same.
+- **Photos of real people.** Next to your own photo of somebody you can add four more ("Add more photos"): from the front, from the side,
+  with a smile, in other light. The photos then decide the face, the hair, the build and the age, and the text only adds clothes and what
+  the photos do not show. Use photos of people who agreed to it. Takes that are filmed already stay valid. New photos count from the next filming.
 - **Things**, such as a bag that has to look the same in every video. A scene uses a thing that its text names. If the thing belongs
   to somebody, one word is enough when they are in the scene: "Dana puts down the bag". You can switch it for each scene.
 
-One take can use nine pictures, counting the main character. Everybody, every place and every thing gets one first, and other angles
+One take can use nine pictures, counting the main character. Everybody, every place and every thing gets one first, and more photos and other angles
 fill what is left. The page shows the count and says what did not fit. Pictures need at least 300 pixels on each side. A new avatar does not change videos that are already filmed with their main character.
 
 ## Subtitles, end screen, cover picture and texts

@@ -96,7 +96,7 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
 .whoIs>summary{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center;list-style:none;margin-bottom:6px}.whoIs>summary::-webkit-details-marker{display:none}.whoIs .p{display:flex;gap:6px;align-items:center}.whoIs .p img{width:34px;height:34px;border-radius:50%;object-fit:cover;object-position:top}.whoIs .edit{text-decoration:underline;font-size:14px;color:var(--soft)}
 .way{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;margin-bottom:12px}.take .way button{margin:0;border:0;border-radius:0;padding:7px 14px;color:var(--soft)}.take .way button[aria-pressed=true]{background:var(--taxi);color:#1c2420;font-weight:600}
 .desk.filmed .panel{display:flex;flex-direction:column}.desk.filmed #pieces{order:-1}.desk.filmed .piece{border:0;padding:0 0 14px}
-#footage{margin-top:28px}.takeBox .frame:not(:has(video)){aspect-ratio:auto;height:64px;padding:0 10px}
+#footage{margin-top:28px}.again{margin-bottom:4px}.desk:not(.filmed) .again{grid-column:1/-1;order:-1}.takeBox .frame:not(:has(video)){aspect-ratio:auto;height:64px;padding:0 10px}
 @media(max-width:760px){.posts{grid-template-columns:1fr}.pair{grid-template-columns:1fr}.pair .frame{max-width:240px}.heroGrid{grid-template-columns:110px 1fr;gap:14px}.setup{grid-template-columns:1fr}.take,.desk.filmed{grid-template-columns:minmax(0,1fr)}.desk.filmed #cutting{max-width:280px}.take .frame{max-width:240px}}
 @media(max-width:1000px){.page{display:block}.side{position:static;height:auto;padding:20px 24px 0;border-right:0}#openList{display:block;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sideIn{display:none;padding-bottom:16px;border-bottom:1px solid var(--line)}.side.open .sideIn{display:flex}#videos{max-height:50vh}}
@@ -455,7 +455,6 @@ function buildScenes() {
   $('scenes').replaceChildren(...list.map(t => el('article', {className: 'take', id: 'take-' + t.id},
     el('details', {className: 'takeBox', id: 't-' + t.id, open: !$('desk').classList.contains('filmed')}, el('summary', {id: 'h-' + t.id}), el('div', {id: 'f-' + t.id}),
       el('a', {id: 'g-' + t.id, className: 'button', textContent: 'Download', hidden: true}),
-      el('button', {id: 'd-' + t.id, onclick: () => make('draft', [t.id])}),
       el('button', {id: 'q-' + t.id, onclick: () => make('final', [t.id])}),
       el('div', {className: 'note', id: 'n-' + t.id}), el('div', {className: 'note', id: 'r-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id}),
       el('details', {id: 'm-' + t.id}, el('summary', {textContent: 'Start and earlier takes'}), cutField(t.id), el('div', {className: 'versions', id: 'v-' + t.id}))),
@@ -490,7 +489,7 @@ function buildScenes() {
           ...(cutsPieces() ? [] : [el('button', {textContent: '◀ Earlier', disabled: !i, onclick: () => move(-1)}),
             el('button', {textContent: 'Later ▶', disabled: i === all.length - 1, onclick: () => move(1)})]),
           el('button', {textContent: 'Delete scene', onclick: () => { all.splice(i, 1); buildScenes(); later(); }})))];
-    })))));
+    })), el('div', {className: 'again'}, el('button', {id: 'd-' + t.id, onclick: () => make('draft', [t.id])}), el('span', {id: 'ph-' + t.id})))));
   const back = spot && document.querySelector(`[data-field="${spot}"]`);
   if (back) { back.focus({preventScroll: true}); if (from != null) back.setSelectionRange(from, to); }
 }
@@ -607,6 +606,7 @@ function paint() {
     $('d-' + t.id).hidden = alone; // the buttons above do the same
     const by = asset(d).model === 'clip' ? 'kling' : asset(d).model || 'kling';
     $('q-' + t.id).hidden = alone || (has(d) ? by !== 'kling' : !film.sharp);
+    paintPhotos(t);
     $('d-' + t.id).textContent = `${has(d) ? 'Film this take again' : 'Film this take'} (${cost('draft', [t])})`;
     $('d-' + t.id).disabled = busy(t) || !heroReady || waiting(t).length > 0 || !!tooLong(t);
     $('q-' + t.id).textContent = `Make 1080p (${cost('final', [t])})`;
@@ -624,7 +624,7 @@ function paint() {
       || (cut.start ? `The first ${+cut.start.toFixed(1)} s are left out. The whole take is kept.` + (cut.start - cut.sound > .05 ? ' Somebody speaks early, so the first picture waits a moment for the words.' : '') : '');
     $('cn-' + t.id).className = cutError[t.id] && !cutting ? 'err' : 'note';
     const called = k => { const a = S.library.find(x => x.key === (k === 'lead' ? S.lead : k)); return a ? named(a) : 'Main character'; }, changed = S.changes[t.id] || [];
-    const n9 = S.pictures[t.id], left = n9 ? [...n9.missing, ...(n9.angles ? [n9.angles === 1 ? 'one other angle' : `${n9.angles} other angles`] : [])] : [];
+    const n9 = S.pictures[t.id], left = n9 ? [...n9.missing, ...(n9.angles ? [n9.angles === 1 ? 'one more picture' : `${n9.angles} more pictures`] : [])] : [];
     $('r-' + t.id).textContent = !n9 ? '' : (left.length ? ` No room for: ${left.join(', ')}.` : '')
       + (n9.mixed.length ? ` ${n9.mixed.map(called).join(', ')}: more than one outfit in this take, which the model can mix up. Tick “Start a new part here” where the clothes change.` : '')
       + (changed.length ? ` A new part starts here because ${changed.map(called).join(' and ')} changes clothes.` : '');
@@ -1062,19 +1062,20 @@ function paintLibrary() {
       const person = a.key.startsWith('person'), thing = a.key.startsWith('thing'), busy = a.status === 'working';
       return el('div', {className: 'card'},
         el('div', {className: 'frame'}, busy ? 'Making the picture…' : pictured(a) ? el('img', {src: '/media/' + a.file, alt: ''}) : 'No picture yet'),
-        ...(a.more.length ? [el('div', {className: 'angles'}, ...a.more.map(f => el('span', {}, el('img', {src: '/media/' + f, alt: 'Another angle'}),
+        ...(a.more.length && (!person || a.own) ? [el('div', {className: 'angles'}, ...a.more.map(f => el('span', {}, el('img', {src: '/media/' + f, alt: 'Another angle'}),
           el('button', {textContent: '×', title: 'Remove this picture', ariaLabel: 'Remove this picture', onclick: () => change({action: 'remove-angle', key: a.key, file: f})}))))] : []),
         ...(a.key === S.lead ? [el('p', {className: 'tag', textContent: 'Main character of this video'})] : a.only ? [el('p', {className: 'tag', textContent: 'Only in this video'})] : []),
         el('label', {}, person || thing ? 'Name, as in the scenario' : 'Place', el('input', {value: a.name, maxLength: 60, oninput: e => editItem(a, 'name', e.target.value)})),
-        el('label', {}, person ? 'What they look like' : 'Details to keep (optional)', el('textarea', {value: a.about, rows: 2, maxLength: 1000, oninput: e => editItem(a, 'about', e.target.value)})),
+        el('label', {}, person && a.own ? 'Clothes and anything the photos don’t show' : person ? 'What they look like' : 'Details to keep (optional)', el('textarea', {value: a.about, rows: 2, maxLength: 1000, oninput: e => editItem(a, 'about', e.target.value)})),
         ...(thing ? [el('label', {}, 'Belongs to', el('select', {onchange: e => { a.owner = e.target.value || null; e.target.blur(); change({action: 'edit', key: a.key, name: a.name, about: a.about, owner: a.owner}); }},
           ...[['', 'Nobody in particular'], ...S.library.filter(x => x.key.startsWith('person')).map(x => [x.key, named(x)])].map(([value, textContent]) => el('option', {value, textContent, selected: value === (a.owner || '')}))))] : []),
-        ...(person ? [el('button', {textContent: `${pictured(a) ? 'Make again' : 'Make a picture'} (${money(S.prices.character)})`, disabled: busy,
+        ...(person && !(a.own && pictured(a)) ? [el('button', {textContent: `${pictured(a) ? 'Make again' : 'Make a picture'} (${money(S.prices.character)})`, disabled: busy,
           onclick: async () => { clearTimeout(itemTimer[a.key]); delete itemTimer[a.key]; await change({action: 'edit', key: a.key, name: a.name, about: a.about}); if (!$('libraryErr').textContent) change({action: 'make', key: a.key}); }})] : []),
         el('button', {textContent: pictured(a) ? 'Change picture' : 'Use my picture', disabled: busy, onclick: () => { itemFor = a.key; itemAngle = false; $('itemFile').multiple = false; $('itemFile').click(); }}),
-        ...(!person && pictured(a) && a.more.length < S.most_angles - 1 ? [el('button', {textContent: 'Add other angles', disabled: busy, onclick: () => { itemFor = a.key; itemAngle = true; $('itemFile').multiple = true; $('itemFile').click(); }})] : []),
+        ...((!person || a.own) && pictured(a) && a.more.length < S.most_angles - 1 ? [el('button', {className: person && !a.more.length ? 'main' : '', textContent: person ? `Add more photos (${a.more.length + 1} of ${S.most_angles})` : 'Add other angles', disabled: busy, onclick: () => { itemFor = a.key; itemAngle = true; $('itemFile').multiple = true; $('itemFile').click(); }})] : []),
         ...(a.only ? [el('button', {textContent: 'Keep for the series', onclick: () => change({action: 'keep', key: a.key})})] : []),
         el('button', {textContent: 'Remove', disabled: busy, onclick: () => change({action: 'remove', key: a.key})}),
+        ...(person && a.own && pictured(a) ? [el('p', {className: 'note', textContent: 'Face, hair and age come from the photos. New photos count from the next filming.'})] : []),
         ...(person && a.stale && !busy ? [el('p', {className: 'note', textContent: 'You changed the text after this picture was made. The model follows the picture, so make it again.'})] : []),
         ...(a.error ? [el('p', {className: 'err', textContent: a.error})] : []));
     }));
@@ -1110,6 +1111,15 @@ function paintLibrary() {
   }
 }
 // Who is in a scene, and what they wear there if it differs from the rest of the video.
+// The people of a take of whom there are real photos, with a button to add more right where the scene is.
+function paintPhotos(t) {
+  const box = $('ph-' + t.id), here = S.library.filter(a => a.key.startsWith('person') && a.own && a.file && t.scenes.some(s => S.cast[s.id]?.people.includes(a.key) || (a.key === S.lead && S.cast[s.id]?.present.includes('lead'))));
+  const now = JSON.stringify(here.map(a => [a.key, a.name, a.more.length]));
+  if (box.dataset.now === now) return;
+  box.dataset.now = now;
+  box.replaceChildren(...here.map(a => el('button', {disabled: a.more.length >= S.most_angles - 1, title: 'Your own photos: front, side, a smile, other light. The more there are, the better the face is kept.',
+    textContent: `+ Photos of ${named(a)} (${a.more.length + 1} of ${S.most_angles})`, onclick: () => { itemFor = a.key; itemAngle = true; $('itemFile').multiple = true; $('itemFile').click(); }})));
+}
 function paintWho(s, linked, byKey) {
   const box = $('wh-' + s.id), people = S.library.filter(a => a.key.startsWith('person') && a.key !== S.lead);
   const short = x => x.length > 60 ? x.slice(0, 57) + '…' : x;
@@ -1147,7 +1157,7 @@ $('addThings').onclick = () => $('thingFile').click();
 $('thingFile').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; const before = S.library.length; await sendPictures('thing', files);
   if (S.library.length > before) { const name = $('library').lastChild.querySelector('input'); name.focus(); name.select(); } }; // the file name is rarely the right name
 $('placeFiles').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; await sendPictures('place', files); };
-$('itemFile').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; await sendPictures(itemFor, files, itemAngle); };
+$('itemFile').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; await sendPictures(itemFor, files, itemAngle); if (tab === 'film') show($('libraryErr').textContent); };
 $('shelf').open = localStorage.shelf !== 'closed';
 $('shelf').ontoggle = () => { localStorage.shelf = $('shelf').open ? 'open' : 'closed'; };
 $('seriesPick').onchange = e => {
