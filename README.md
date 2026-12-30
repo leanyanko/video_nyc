@@ -116,6 +116,8 @@ keeps the main character, the look and the shape of the one you have open. "Some
   is dark or blurred. The model gets the picture as a guide for the first shot, so expect a close match rather than the same frame.
 - **Places.** Scenes with the name of a place in their title use its picture. You can also choose the place for each scene.
   Up to five pictures from different angles help the model keep a room the same.
+- **Versions.** Open a scene to see everything that was filmed of it as small videos. The newest one is in the film. Press "Use this one" for
+  another. If several scenes were filmed in one take, "Use in this scene" changes only the open scene. The film is joined again for free.
 - **Photos of real people.** Next to your own photo of somebody you can add four more ("+ Photos", in the scene): from the front, from the side,
   with a smile, in other light. Press × to take one away. The photos then decide the face, the hair, the build and the age, and the text only adds clothes and what
   the photos do not show. Use photos of people who agreed to it. Takes that are filmed already stay valid. New photos count from the next filming.

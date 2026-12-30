@@ -270,7 +270,8 @@ WHO = r"lead|person:[a-z0-9]+"
 def clean_edit(rows):
     """The pieces of a film: [{"id", "file", "take", "start", "seconds", "name", "over"}]. "file" is a filmed file as it came, before its
     opening was cut, and the times are seconds of it. It is None for a take that is not filmed yet. "over" is film that is seen, without its
-    sound, while the piece goes on: {"file", "start", "seconds", "name", "at": seconds after the start of the piece}."""
+    sound, while the piece goes on: {"file", "start", "seconds", "name", "at": seconds after the start of the piece}. "pick" marks a scene
+    for which the person chose an older version of its take; see choose_for_scene()."""
     def piece(x, least):
         return {"file": x["file"] if x.get("file") and re.fullmatch(r"[\w-]+\.mp4", str(x["file"])) else None, "start": number(x.get("start"), 0, 3600, 3),
                 "seconds": number(x.get("seconds"), least, 300, 3), "name": str(x.get("name") or "")[:200]}
@@ -284,6 +285,8 @@ def clean_edit(rows):
             continue
         if isinstance(x.get("over"), dict) and x["over"].get("file"):
             row["over"] = dict(piece(x["over"], 0.3), at=number(x["over"].get("at"), 0, max(0, row["seconds"] - 0.3), 3))
+        if x.get("pick"):
+            row["pick"] = True
         out.append(row)
     return out
 
@@ -777,11 +780,90 @@ def scenes_in(pr, x):
         return []
     end, late = x["start"] + x["seconds"], x["seconds"] - shown_piece(x)["seconds"] if x.get("file") else 0
     out = []
-    for sid, p in scene_pieces(pr).items():
-        begins, ends = max(p["from"], x["start"] + late), min(p["to"], end)
-        if p["take"]["id"] == x["take"] and ends - begins > 0.3:
+    for sid, (first, last) in scene_times(pr, x["take"], x.get("file")).items():
+        begins, ends = max(first, x["start"] + late), min(last, end)
+        if ends - begins > 0.3:
             out.append([sid, round(begins - x["start"] - late, 3), round(ends - x["start"] - late, 3)])
     return sorted(out, key=lambda y: y[1])
+
+
+def scene_times(pr, tid, file=None):
+    """{scene id: (from, to)}: where the scenes are in one version of a take, in seconds of that file. No file = the current version."""
+    a = pr["assets"].get("draft:" + tid, {})
+    v = next((v for v in a.get("versions", []) if file and v["file"] == file and file != a.get("file")), None)
+    if not v:
+        return {sid: (p["from"], p["to"]) for sid, p in scene_pieces(pr).items() if p["take"]["id"] == tid}
+    ids, cuts, at, out = scenes_of(pr, tid, v), pr.get("scene_cuts", {}).get(file, {}), 0, {}
+    if not ids:  # the script asks for another length now, which matters only if several scenes share the take
+        one = v.get("scenes") or []
+        return {one[0]: (0, v.get("seconds") or seconds_of(file))} if one == [tid] else {}
+    seconds = {s["id"]: s["seconds"] for s in pr["project"]["scenes"]}
+    for sid in ids:
+        end = at + seconds[sid]
+        out[sid] = (cuts.get(str(at), at), cuts.get(str(end), end))
+        at = end
+    return out
+
+
+def choose_for_scene(pr, key, name, sid):
+    """Shows one scene of the film from another version of its take. Nothing is filmed: the film is cut from both versions."""
+    tid = key.partition(":")[2]
+    a, t = pr["assets"].get(key) or {}, take_by_id(pr, tid)
+    version = next((v for v in [a] + a.get("versions", []) if v.get("file") == name and v.get("mode") == mode()), None)
+    if not version or sid not in [s["id"] for s in t["scenes"]]:
+        raise Problem("That version is gone. Reload the page.")
+    if version is not a and len(t["scenes"]) == 1 and scenes_of(pr, tid, version) == [sid]:
+        return choose(pr, key, name)
+    if a.get("status") == "working":
+        raise Problem("Wait until this part is finished, then choose.")
+    new, out, found = scene_times(pr, tid, name).get(sid), [], False
+    if not new:
+        raise Problem("That version does not show this scene.")
+    title = next(s["title"] for s in t["scenes"] if s["id"] == sid)
+    for row in [dict(x) for x in timeline(pr) if not x.get("recap")]:
+        old, begin, end = scene_times(pr, tid, row["file"]).get(sid) if row["take"] == tid and row["file"] else None, row["start"], row["start"] + row["seconds"]
+        if not old or min(old[1], end) - max(old[0], begin) < 0.3:
+            out.append(row)
+            continue
+        b, e = old[0] if old[0] - begin >= 0.3 else begin, old[1] if end - old[1] >= 0.3 else end
+        start = new[0] + max(0, b - old[0])  # a piece that was made shorter by hand stays shorter
+        stop = new[1] if e >= old[1] - 0.05 else min(new[1], start + e - b)
+        mine = dict(row, file=name, start=start, seconds=max(0.3, stop - start), name=title, pick=version is not a)
+        for part, first, last in ((dict(row), begin, b), (mine, b, e), (dict(row), e, end)):
+            if last - first < 0.3:
+                continue
+            if part is not mine:
+                part.update(start=first, seconds=last - first)
+            over = part.pop("over", None)
+            if over and first <= begin + over["at"] < last:
+                at = begin + over["at"] - first
+                part["over"] = dict(over, at=at, seconds=min(over["seconds"], max(0.3, part["seconds"] - at)))
+            out.append(part)
+        found = True
+    if not found:
+        raise Problem("This scene is not in the film.")
+    pr["edit"] = clean_edit(out)
+    as_script(pr)
+    join_again(pr)
+
+
+def as_script(pr):
+    """Forgets a cut that shows just the same as the parts in the order of the story."""
+    def joined(rows):
+        out = []
+        for x in rows:
+            last = out[-1] if out else None
+            if x.get("over") or x.get("pick"):
+                return None
+            if last and last[0] == x["file"] and last[3] == x["take"] and abs(last[2] - x["start"]) < 0.05:
+                last[2] = x["start"] + x["seconds"]
+            else:
+                out.append([x["file"], x["start"], x["start"] + x["seconds"], x["take"]])
+        return out
+    rows, pr["edit"] = pr.get("edit"), None
+    plain, cut = joined([x for x in timeline(pr) if not x.get("recap")]), joined(rows or [])
+    if cut is None or len(cut) != len(plain) or any(x[0] != y[0] or x[3] != y[3] or abs(x[1] - y[1]) > 0.05 or abs(x[2] - y[2]) > 0.05 for x, y in zip(cut, plain)):
+        pr["edit"] = rows
 
 
 def change_edit(pr, rows):
@@ -816,12 +898,21 @@ def follow_draft(pr, tid, old):
     rows, a = pr.get("edit"), pr["assets"]["draft:" + tid]
     if rows is None:
         return
+    picked = [x for x in rows if x.get("pick") and x["take"] == tid]
+    for x in picked:  # a scene from an older version. The new one takes its place, until the person chooses again
+        shows = {sid: min(q, x["start"] + x["seconds"]) - max(p, x["start"]) for sid, (p, q) in scene_times(pr, tid, x["file"]).items()}
+        new = scene_times(pr, tid).get(max(shows, key=shows.get)) if shows else None
+        if new:
+            x.pop("pick")
+            x.update(file=a["file"], start=new[0], seconds=round(new[1] - new[0], 3))
     cuts, now = pr.get("scene_cuts", {}).get(old, {}), pr.get("scene_cuts", {}).get(a["file"], {})
     moved = {round(v, 3): now[k] for k, v in cuts.items() if k in now}
+    was, will = scene_times(pr, tid, old) if old else {}, scene_times(pr, tid)
+    moved.update({round(p, 3): q for sid in was if sid in will for p, q in zip(was[sid], will[sid])})
     long = a.get("seconds") or seconds_of(a["file"])
     before = next((v.get("seconds") for v in a.get("versions", []) if v["file"] == old), None) or (seconds_of(old) if old else 0)
     if old and not any(old in (r["file"], (r.get("over") or {}).get("file")) for r in rows):
-        return
+        return as_script(pr) if picked else None
     for r in rows:
         for x in [r, r.get("over") or {}]:
             if (old and x.get("file") == old) or (not old and x is r and not r["file"] and r["take"] == tid):
@@ -835,6 +926,8 @@ def follow_draft(pr, tid, old):
         at = max([n for n, r in enumerate(rows, 1) if r["take"] in earlier], default=len(rows))
         rows.insert(at, {"file": a["file"], "take": tid, "start": 0, "seconds": long, "name": ", ".join(s["title"] for s in pr["project"]["scenes"] if s["id"] in scenes)})
     pr["edit"] = clean_edit(rows)
+    if picked:
+        as_script(pr)
 
 
 def join_again(pr):
@@ -1595,7 +1688,7 @@ def view(pr):
                 "apis": [dict(a, id=n, saved=bool(read_key(n)), video=n in SERVICES) for n, a in APIS.items()],
                 "id": pr["id"], "rev": pr["rev"], "projects": projects, "project": pr["project"], "starts": pr["starts"], "roots": roots(pr), "apart": pr.get("apart", []), "assets": assets,
                 "edited": pr.get("edit") is not None, "footage": footage(pr, True),
-                "timeline": [dict(shown_piece(x), over=shown_piece(x["over"]) if x.get("over") else None, scenes=scenes_in(pr, x)) for x in timeline(pr)], "mode": mode(),
+                "timeline": [dict(shown_piece(x), raw=x.get("file"), over=shown_piece(x["over"]) if x.get("over") else None, scenes=scenes_in(pr, x)) for x in timeline(pr)], "mode": mode(),
                 "prices": dict(SERVICES[service()]["prices"], draft=MODELS[model_of(pr)]["draft"]), "service": service(),
                 "models": [dict({k: v for k, v in m.items() if k != "picture"}, id=n, ready=mode() == "practice" or n == "kling" or bool(read_key("fal"))) for n, m in MODELS.items()],
                 "keys": [n for n in SERVICES if read_key(n)], "longest": longest(pr), "longest_scene": LONGEST_TAKE}
@@ -2464,6 +2557,9 @@ def choose(pr, key, name):
     """Makes an earlier version the current one. It counts as up to date until the script changes again."""
     kind, _, tid = key.partition(":")
     a = pr["assets"].get(key) or {}
+    if name and name == a.get("file") and kind == "draft" and a.get("status") != "working":  # in all of its scenes again
+        follow_draft(pr, tid, name)
+        return join_again(pr)
     version = next((v for v in a.get("versions", []) if v["file"] == name and v.get("mode") == mode()), None)
     final = pr["assets"].get("final:" + tid, {})
     if kind not in ("draft", "film") or not version:
@@ -2549,6 +2645,8 @@ def versions(pr, key):
         out.append({"file": v["file"], "at": made_at(v["file"]), "seconds": v.get("seconds") or seconds_of(v["file"]),
                     "scenes": shown, "expires": v.get("expires"), "sharp": made in sharp,
                     "quality": v.get("quality"), "again": bool(v.get("draft_id")), "current": v is a,
+                    "where": {sid: [round(max(0, p - cut_of(pr, v["file"])["sound"]), 2), round(q - cut_of(pr, v["file"])["sound"], 2)]
+                              for sid, (p, q) in scene_times(pr, tid, v["file"]).items()} if kind == "draft" else {},
                     "shown": cut_of(pr, v["file"])["file"] or v["file"], "model": v.get("model", "kling") if kind == "draft" else None})
     return sorted(out, key=lambda v: v["at"])
 
@@ -2990,7 +3088,10 @@ class Handler(BaseHTTPRequestHandler):
                     save_state()
             elif path == "/api/choose":
                 with lock:
-                    choose(pr, str(body.get("key")), str(body.get("file")))
+                    if body.get("scene"):
+                        choose_for_scene(pr, str(body.get("key")), str(body.get("file")), str(body["scene"]))
+                    else:
+                        choose(pr, str(body.get("key")), str(body.get("file")))
                     save_state()
             elif path == "/api/lines":
                 with lock:

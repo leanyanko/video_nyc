@@ -96,7 +96,7 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
 .whoIs>summary{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center;list-style:none;margin-bottom:6px}.whoIs>summary::-webkit-details-marker{display:none}.whoIs .p{display:flex;gap:6px;align-items:center}.whoIs .p img{width:34px;height:34px;border-radius:50%;object-fit:cover;object-position:top}.whoIs .edit{text-decoration:underline;font-size:14px;color:var(--soft)}
 .way{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;margin-bottom:12px}.take .way button{margin:0;border:0;border-radius:0;padding:7px 14px;color:var(--soft)}.take .way button[aria-pressed=true]{background:var(--taxi);color:#1c2420;font-weight:600}
 .desk.filmed .panel{display:flex;flex-direction:column}.desk.filmed #pieces{order:-1}.desk.filmed .piece{border:0;padding:0 0 14px}
-#footage{margin-top:28px}.again{margin-bottom:4px}.photoRow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:8px 0}.photoRow b{min-width:80px;font-weight:600}.photos{align-items:center;gap:8px;margin:0 0 4px}.photos img{object-position:50% 20%;display:block}.photos span button{position:absolute;top:-7px;right:-7px;margin:0!important;padding:0;width:22px;height:22px;line-height:1;border-radius:50%}.angles.photos .plus{position:static;margin:0;width:auto;height:auto;padding:5px 10px;border-radius:7px;line-height:1.4}.who .photos{flex-basis:100%}.who .photos img{width:56px;height:56px}.desk:not(.filmed) .again{grid-column:1/-1;order:-1}.takeBox .frame:not(:has(video)){aspect-ratio:auto;height:64px;padding:0 10px}
+#footage{margin-top:28px}.again{margin-bottom:4px}.shots{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0 12px}.shots:empty{display:none}.shot{width:112px;font-size:14px}.shot video,.shot .coming{display:block;width:112px;aspect-ratio:9/16;object-fit:cover;border-radius:6px;background:var(--line);cursor:pointer;margin-bottom:4px}.shot .coming{display:grid;place-items:center;cursor:default;color:var(--soft)}.shot.now video{outline:3px solid var(--taxi)}.shot small{display:block;color:var(--soft)}.shot button{margin:0 0 4px!important;padding:4px 8px;font-size:14px}.photoRow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:8px 0}.photoRow b{min-width:80px;font-weight:600}.photos{align-items:center;gap:8px;margin:0 0 4px}.photos img{object-position:50% 20%;display:block}.photos span button{position:absolute;top:-7px;right:-7px;margin:0!important;padding:0;width:22px;height:22px;line-height:1;border-radius:50%}.angles.photos .plus{position:static;margin:0;width:auto;height:auto;padding:5px 10px;border-radius:7px;line-height:1.4}.who .photos{flex-basis:100%}.who .photos img{width:56px;height:56px}.desk:not(.filmed) .again{grid-column:1/-1;order:-1}.takeBox .frame:not(:has(video)){aspect-ratio:auto;height:64px;padding:0 10px}
 @media(max-width:760px){.posts{grid-template-columns:1fr}.pair{grid-template-columns:1fr}.pair .frame{max-width:240px}.heroGrid{grid-template-columns:110px 1fr;gap:14px}.setup{grid-template-columns:1fr}.take,.desk.filmed{grid-template-columns:minmax(0,1fr)}.desk.filmed #cutting{max-width:280px}.take .frame{max-width:240px}}
 @media(max-width:1000px){.page{display:block}.side{position:static;height:auto;padding:20px 24px 0;border-right:0}#openList{display:block;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sideIn{display:none;padding-bottom:16px;border-bottom:1px solid var(--line)}.side.open .sideIn{display:flex}#videos{max-height:50vh}}
@@ -455,9 +455,8 @@ function buildScenes() {
   $('scenes').replaceChildren(...list.map(t => el('article', {className: 'take', id: 'take-' + t.id},
     el('details', {className: 'takeBox', id: 't-' + t.id, open: !$('desk').classList.contains('filmed')}, el('summary', {id: 'h-' + t.id}), el('div', {id: 'f-' + t.id}),
       el('a', {id: 'g-' + t.id, className: 'button', textContent: 'Download', hidden: true}),
-      el('button', {id: 'q-' + t.id, onclick: () => make('final', [t.id])}),
-      el('div', {className: 'note', id: 'n-' + t.id}), el('div', {className: 'note', id: 'r-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id}),
-      el('details', {id: 'm-' + t.id}, el('summary', {textContent: 'Start and earlier takes'}), cutField(t.id), el('div', {className: 'versions', id: 'v-' + t.id}))),
+      el('div', {className: 'note', id: 'r-' + t.id}),
+      el('details', {id: 'm-' + t.id}, el('summary', {textContent: 'Where the take starts'}), cutField(t.id))),
     el('div', {}, ...t.scenes.flatMap((s, k) => {
       const i = all.indexOf(s);
       const bind = (e, prop, read) => { e.dataset.field = prop + s.id; e.oninput = () => { s[prop] = read(e); later(); }; return e; };
@@ -489,7 +488,8 @@ function buildScenes() {
           ...(cutsPieces() ? [] : [el('button', {textContent: '◀ Earlier', disabled: !i, onclick: () => move(-1)}),
             el('button', {textContent: 'Later ▶', disabled: i === all.length - 1, onclick: () => move(1)})]),
           el('button', {textContent: 'Delete scene', onclick: () => { all.splice(i, 1); buildScenes(); later(); }})))];
-    })), el('div', {className: 'again'}, el('button', {id: 'd-' + t.id, onclick: () => make('draft', [t.id])}), el('span', {id: 'ph-' + t.id})))));
+    })), el('div', {className: 'again'}, el('button', {id: 'd-' + t.id, onclick: () => make('draft', [t.id])}), el('button', {id: 'q-' + t.id, onclick: () => make('final', [t.id])}),
+      el('div', {className: 'note', id: 'n-' + t.id}), el('div', {className: 'err', id: 'e-' + t.id}), el('div', {className: 'shots', id: 'v-' + t.id}), el('div', {id: 'ph-' + t.id})))));
   const back = spot && document.querySelector(`[data-field="${spot}"]`);
   if (back) { back.focus({preventScroll: true}); if (from != null) back.setSelectionRange(from, to); }
 }
@@ -629,7 +629,7 @@ function paint() {
       + (n9.mixed.length ? ` ${n9.mixed.map(called).join(', ')}: more than one outfit in this take, which the model can mix up. Tick “Start a new part here” where the clothes change.` : '')
       + (changed.length ? ` A new part starts here because ${changed.map(called).join(' and ')} changes clothes.` : '');
     $('r-' + t.id).className = n9?.missing.length || n9?.mixed.length ? 'err' : 'note';
-    paintVersions($('v-' + t.id), d, busy(t));
+    paintShots(t, busy(t));
     $('m-' + t.id).hidden = busy(t) || !has(d);
     $('e-' + t.id).textContent = asset(q).error || asset(d).error || '';
   });
@@ -703,6 +703,24 @@ function paintVersions(box, key, busy) {
       b.setAttribute('aria-pressed', v.current);
       return b;
     }));
+}
+// Everything that was filmed of a take, as small videos. They stay in sight while a new one is being filmed.
+function paintShots(t, busy) {
+  const c = chosenNow(), sid = t.scenes.some(s => s.id === c?.scene) ? c.scene : t.scenes[0].id, many = t.scenes.length > 1, rows = S.timeline.filter(x => x.take === t.id && x.file);
+  const raw = (rows.find(x => x.id === c?.piece) || rows.find(x => x.scenes.some(([id]) => id === sid)))?.raw, everywhere = v => rows.length && rows.every(x => x.raw === v.file);
+  const box = $('v-' + t.id), key = 'draft:' + t.id, list = asset(key).versions || [], making = working(key), now = JSON.stringify([busy, making, sid, many, rows.map(x => [x.id, x.raw]), raw, list, list.map(sharpNote)]);
+  if (box.dataset.now === now) return;
+  box.dataset.now = now;
+  box.replaceChildren(...list.map((v, n) => {
+    const [from, to] = many && v.where[sid] || [0.1, 0], here = v.file === raw;
+    const video = el('video', {src: `/media/${v.shown || v.file}#t=${from}`, preload: 'metadata', playsInline: true, title: 'Play', ontimeupdate: () => { if (to && video.currentTime > to) { video.pause(); video.currentTime = from; } },
+      onclick: () => { video.paused ? video.play() : video.pause(); }});
+    const can = v.where[sid] && raw;
+    return el('div', {className: 'shot' + (here ? ' now' : '')}, video,
+      here ? el('b', {textContent: 'In the film'}) : can || !many ? el('button', {disabled: busy, textContent: many ? 'Use in this scene' : 'Use this one', ariaLabel: `Use version ${n + 1}`, onclick: () => pickVersion(key, v.file, can ? sid : undefined)}) : '',
+      ...(many && v.scenes.length && list.length > 1 && !everywhere(v) ? [el('button', {disabled: busy, textContent: `Use in all ${t.scenes.length}`, title: 'In every scene of this take', onclick: () => pickVersion(key, v.file)})] : []),
+      el('small', {textContent: `${clock(v.at)}, ${Math.round(v.seconds)} s`}), el('small', {textContent: !Object.keys(v.where).length ? 'From an earlier script' : v.model && v.model !== 'kling' ? sharpNote(v) : sharpKling(v)}));
+  }), ...(making ? [el('div', {className: 'shot'}, el('div', {className: 'coming', textContent: 'Filming…'}), el('b', {textContent: 'New version'}))] : []));
 }
 // Two takes or films of this video side by side, such as the same part from two models.
 function clips() {
@@ -1013,11 +1031,11 @@ async function pickFootage(where) {
   box.showModal();
 }
 
-async function pickVersion(key, file) {
+async function pickVersion(key, file, scene) {
   $('message').textContent = '';
   if (timer) save();
   await saving;
-  try { const j = await post('/api/choose', {key, file}); j.rev === S.rev ? take(j) : open(j); } catch (e) { show(e); }
+  try { const j = await post('/api/choose', {key, file, scene}); j.rev === S.rev ? take(j) : open(j); } catch (e) { show(e); }
 }
 
 // ---------- places and other people ----------
