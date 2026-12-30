@@ -87,7 +87,8 @@ the video by the app in step 3.
 A series holds videos that share people, places and things. Every video belongs to one, and "+ New series" starts another.
 The list on the left shows the videos of the open series; press one to open it. In a narrow window the list is behind the "Episodes" button.
 Tick "Instagram" or "YouTube" under a video once you have published it there. A public post from the app ticks it by itself. "Show" above the
-list leaves only the videos that are unpublished (on neither), not on Instagram, not on YouTube, or missing on one or both. A new video
+list leaves only the videos that are unpublished (on neither), not on Instagram, not on YouTube, or missing on one or both. "×" takes a video
+out of the list. Nothing is deleted: "Show", "Removed" lists it with "Bring back", and videos that use its clips keep them. A new video
 keeps the main character, the look and the shape of the one you have open. "Someone from this series" makes any of its people the main character.
 
 - **People.** They are used in every scene that names them. When a scenario brings somebody new, the app asks whether they will appear

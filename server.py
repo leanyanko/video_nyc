@@ -201,6 +201,29 @@ def find_project(pid):
     raise Problem("The app was updated or this video is gone. Reload the page.")
 
 
+def in_list():
+    return [x for x in state["projects"] if not x.get("removed")]
+
+
+def remove_project(pr, away):
+    """Takes a video out of the list, or puts it back. Nothing is deleted: its films stay on the disk, other videos keep the clips and
+    the last picture they took from it, and people and places belong to the series anyway. Returns the video to show if this one was open."""
+    if not away:
+        pr.pop("removed", None)
+        return pr
+    title = pr["project"]["title"] or "Untitled"
+    if any(a.get("status") == "working" for a in pr["assets"].values()):
+        raise Problem("“%s” is being made right now. Remove it when that is done." % title)
+    if any((pr.get(where, {}).get("job") or {}).get("status") == "working" for where in PLACES_TO_PUBLISH):
+        raise Problem("“%s” is being posted right now. Remove it when that is done." % title)
+    row = [x for x in in_list() if x["series"] == pr["series"]]
+    others = [x for x in row if x is not pr]
+    if not others:
+        raise Problem("This is the only video of the series. Make another one first.")
+    pr["removed"] = int(time.time())
+    return others[min(row.index(pr), len(others) - 1)] if pr in row else others[0]
+
+
 PLACES_TO_PUBLISH = ("instagram", "youtube")
 
 
@@ -717,7 +740,7 @@ def footage(pr, mine=False):
     if mine:
         return out
     for other in reversed(state["projects"]):
-        if other is pr or other["series"] != pr["series"]:
+        if other is pr or other["series"] != pr["series"] or other.get("removed"):
             continue
         titles = {s["id"]: (n, s) for n, s in enumerate(other["project"]["scenes"], 1)}
         for t in takes(other):
@@ -1668,7 +1691,7 @@ def view(pr):
             assets[key]["outdated"] = bool(a.get("file")) and not a.get("own") and signature(pr, key) not in (a.get("made_from"), a.get("accepted"))
             assets[key]["versions"] = versions(pr, key)
             assets[key]["expires"], assets[key]["again"] = a.get("expires"), bool(a.get("draft_id"))
-        projects = [{"id": x["id"], "title": x["project"]["title"], "series": x["series"], "film": bool(x["assets"].get("film", {}).get("file")), "done": bool(finished(x)), "published": x.get("published", []),
+        projects = [{"id": x["id"], "title": x["project"]["title"], "series": x["series"], "film": bool(x["assets"].get("film", {}).get("file")), "done": bool(finished(x)), "published": x.get("published", []), "removed": x.get("removed"),
                      "busy": any(a.get("status") == "working" for a in x["assets"].values())} for x in state["projects"]]
         done = finished(pr)
         if done:
@@ -3223,7 +3246,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/state":
             with lock:
                 wanted = urllib.parse.parse_qs(query).get("project", [""])[0]
-                pr = next((x for x in state["projects"] if x["id"] == wanted), state["projects"][0])
+                pr = next((x for x in in_list() if x["id"] == wanted), in_list()[0])
                 return self.reply(200, view(pr))
         m = re.fullmatch(r"/media/([a-z0-9-]+\.(jpg|mp4))", path)
         if m and (MEDIA / m.group(1)).is_file():
@@ -3304,6 +3327,12 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/projects":
                 with lock:
                     pr = new_project(pr, bool(body.get("copy")))
+                    save_state()
+            elif path == "/api/remove":  # {"video": id, "away": True or False}; the project of the request is the one that is open
+                with lock:
+                    video = find_project(body.get("video"))
+                    after = remove_project(video, bool(body.get("away")))
+                    pr = after if pr is video or pr.get("removed") else pr
                     save_state()
             elif path == "/api/published":  # a mark that the person sets by hand; posting from the app sets it too
                 if body.get("where") not in PLACES_TO_PUBLISH:

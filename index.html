@@ -24,8 +24,9 @@ button:disabled{opacity:.45;cursor:default}
 .side{grid-column:1;grid-row:1/3;position:sticky;top:0;align-self:start;height:100vh;display:flex;flex-direction:column;gap:12px;padding:20px 16px;border-right:1px solid var(--line)}
 .side label{margin:0}#openList{display:none}.sideIn{display:flex;flex-direction:column;gap:12px;min-height:0;flex:1}
 #videos{overflow-y:auto;min-height:80px;flex:0 1 auto;margin:0 -6px;padding:3px 6px}
-.ep{margin-bottom:4px;border-radius:6px;border-left:3px solid transparent}.ep:hover,.ep.now{background:var(--panel)}.ep.now{border-left-color:var(--taxi)}
+.ep{position:relative;margin-bottom:4px;border-radius:6px;border-left:3px solid transparent}.ep:hover,.ep.now{background:var(--panel)}.ep.now{border-left-color:var(--taxi)}
 .side a{display:block;padding:8px 10px 2px;border-radius:6px;color:var(--ink);text-decoration:none;line-height:1.35;overflow-wrap:anywhere}.side a[aria-current]{font-weight:600}
+.ep .x{position:absolute;top:4px;right:4px;width:28px;height:28px;padding:0;border:0;background:none;color:var(--soft);font-size:20px;line-height:1}.ep .x:hover,.ep .x:focus-visible{color:var(--bad)}.ep a{padding-right:34px}.ep.gone{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 10px}.gone small{display:block;color:var(--soft)}.gone button,#undo button{flex:none;font-size:14px;padding:4px 10px}
 .marks{display:flex;gap:4px 14px;flex-wrap:wrap;padding:0 10px 6px}.marks label{font-size:13px;padding:3px 0;cursor:pointer;white-space:nowrap}.marks input{vertical-align:-1px;accent-color:var(--go)}
 #listErr{margin:0}#listErr:empty{display:none}#noVideos{margin:0}
 .side a small{display:block;font-weight:400;color:var(--soft)}.sideEnd{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px}.sideEnd button{text-align:left}
@@ -114,7 +115,7 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
   <div class="sideIn" id="sideIn">
     <label>Series<select id="seriesPick"></select></label>
     <label>Show<select id="showOnly"></select></label>
-    <div id="videos"></div><p class="note" id="noVideos" hidden>Nothing here. Choose “All episodes” to see the others.</p><p class="err" id="listErr" role="alert"></p>
+    <div id="videos"></div><p class="note" id="noVideos" hidden>Nothing here. Choose “All episodes” to see the others.</p><p class="note" id="undo" role="status" hidden><span></span> <button>Undo</button></p><p class="err" id="listErr" role="alert"></p>
     <div class="sideEnd"><button id="newVideo">+ New video</button><button id="nextVideo" title="A new video that goes on from the last picture of this one">Next episode from the last picture</button><button id="copyVideo">Copy this one</button><button id="newSeries">+ New series</button></div>
   </div>
 </nav>
@@ -502,8 +503,24 @@ function buildScenes() {
 const PLACES = {instagram: 'Instagram', youtube: 'YouTube'};
 const SHOW = {all: ['All episodes', () => true], none: ['Unpublished', on => !on.length],
   instagram: ['Not on Instagram', on => !on.includes('instagram')], youtube: ['Not on YouTube', on => !on.includes('youtube')], missing: ['Missing on one or both', on => on.length < 2]};
-let ticked = new Set();
-const showing = () => SHOW[localStorage.showOnly] ? localStorage.showOnly : 'all';
+let ticked = new Set(), lastGone = null;
+const showing = () => localStorage.showOnly === 'removed' && S.projects.some(v => v.removed && v.series === S.series) ? 'removed' : SHOW[localStorage.showOnly] ? localStorage.showOnly : 'all';
+// Takes an episode out of the list or puts it back. Nothing is deleted, so it needs no question first.
+async function remove(id, away) {
+  $('listErr').textContent = '';
+  if (timer) save();
+  if (linesTimer) saveLines();
+  if (postTimer) savePost();
+  if (endTimer) saveEnding();
+  await saving;
+  const name = S.projects.find(v => v.id === id)?.title || 'Untitled';
+  try {
+    const j = await post('/api/remove', {video: id, away});
+    lastGone = away ? {id, name} : null;
+    j.id === S.id ? take(j) : open(j);
+  } catch (e) { $('listErr').textContent = e.message; }
+}
+$('undo').querySelector('button').onclick = () => remove(lastGone.id, false);
 async function publish(id, where, on) {
   const mark = v => { v.published = v.published.filter(x => x !== where).concat(on ? where : []); };
   ticked.add(id);
@@ -517,10 +534,13 @@ async function publish(id, where, on) {
 function paintList(title) {
   const other = $('videos').dataset.open !== S.id;
   if (other) { ticked = new Set(); $('listErr').textContent = ''; }
-  const all = S.projects.filter(v => v.series === S.series), only = showing();
-  const list = all.filter(v => SHOW[only][1](v.published) || ticked.has(v.id)).map(v => ({id: v.id, on: v.published, title: (v.id === S.id ? title : v.title) || 'Untitled', note: v.busy ? 'working…' : v.film ? 'joined' : ''}));
+  const here = S.projects.filter(v => v.series === S.series), all = here.filter(v => !v.removed), gone = here.filter(v => v.removed), only = showing();
+  $('undo').hidden = !gone.some(v => v.id === lastGone?.id);
+  if (lastGone) $('undo').firstChild.textContent = `“${lastGone.name}” is removed.`;
+  const list = (only === 'removed' ? gone : all.filter(v => SHOW[only][1](v.published) || ticked.has(v.id))).map(v => ({id: v.id, on: v.published, title: (v.id === S.id ? title : v.title) || 'Untitled', note: v.busy ? 'working…' : v.film ? 'joined' : ''}));
   $('openList').textContent = '▾ Episodes: ' + (title || 'Untitled');
   const counts = Object.entries(SHOW).map(([k, [name, test]]) => [k, `${name} (${all.filter(v => test(v.published)).length})`]);
+  if (gone.length) counts.push(['removed', `Removed (${gone.length})`]);
   const now = JSON.stringify([S.id, list, counts, only]);
   if ($('videos').dataset.now === now) return;
   $('videos').dataset.now = now;
@@ -529,10 +549,12 @@ function paintList(title) {
   $('showOnly').replaceChildren(...counts.map(([k, text]) => el('option', {value: k, textContent: text, selected: k === only})));
   $('noVideos').hidden = list.length > 0;
   $('videos').replaceChildren(...list.map(v => {
+    if (only === 'removed') return el('div', {className: 'ep gone'}, el('span', {textContent: v.title}, el('small', {textContent: v.note})), el('button', {textContent: 'Bring back', ariaLabel: `Bring back “${v.title}”`, onclick: () => remove(v.id, false)}));
     const a = el('a', {href: '#' + v.id, textContent: v.title});
     if (v.id === S.id) a.setAttribute('aria-current', 'page');
     if (v.note) a.append(el('small', {textContent: v.note}));
-    return el('div', {className: 'ep' + (v.id === S.id ? ' now' : '')}, a, el('div', {className: 'marks'}, ...Object.entries(PLACES).map(([k, name]) => {
+    const x = el('button', {className: 'x', textContent: '×', title: 'Remove from the list. You can bring it back.', ariaLabel: `Remove “${v.title}”`, onclick: () => remove(v.id, true)});
+    return el('div', {className: 'ep' + (v.id === S.id ? ' now' : '')}, a, x, el('div', {className: 'marks'}, ...Object.entries(PLACES).map(([k, name]) => {
       const box = el('input', {type: 'checkbox', checked: v.on.includes(k), onchange: e => publish(v.id, k, e.target.checked)});
       box.dataset.mark = v.id + k;
       box.setAttribute('aria-label', `“${v.title}” is published on ${name}`);
@@ -795,7 +817,7 @@ function paintCutting(one) {
   $('undoEdit').disabled = $('asScript').disabled = editBusy;
   paintTimeline();
   paintSelection();
-  if (!any) return;
+  if (!any) { $('pieces').replaceChildren(); $('pieces').dataset.now = ''; return; } // nothing of the episode that was open before
   const show = one ? 'draft:' + takes()[0].id : 'film', q = 'final:' + takes()[0].id;
   fill($('filmFrame'), one ? usable(q) ? [q] : [show] : ['film'], ready ? 'Not joined yet' : 'Some parts are not filmed yet');
   const video = $('filmFrame').querySelector('video');
@@ -1192,7 +1214,7 @@ $('itemFile').onchange = async e => { const files = [...e.target.files]; e.targe
 $('shelf').open = localStorage.shelf !== 'closed';
 $('shelf').ontoggle = () => { localStorage.shelf = $('shelf').open ? 'open' : 'closed'; };
 $('seriesPick').onchange = e => {
-  const first = S.projects.find(v => v.series === e.target.value);
+  const first = S.projects.find(v => v.series === e.target.value && !v.removed);
   if (first) visit(first.id);
 };
 $('newSeries').onclick = async () => {
@@ -1209,7 +1231,7 @@ $('seriesTitle').oninput = e => {
 // ---------- people the app does not know yet ----------
 // The picture that the first shot goes on from.
 function paintOpening() {
-  const films = S.projects.filter(v => v.id !== S.id && v.series === S.series && (v.done || v.id === S.opening?.from));
+  const films = S.projects.filter(v => v.id !== S.id && v.series === S.series && ((v.done && !v.removed) || v.id === S.opening?.from));
   const pick = $('openingPick'), now = JSON.stringify([S.id, films.map(v => [v.id, v.title])]);
   $('nextVideo').hidden = !S.finished;
   $('openingPart').hidden = !films.length;
@@ -1704,7 +1726,7 @@ $('newVideo').onclick = () => create(false);
 $('copyVideo').onclick = () => create(true);
 addEventListener('hashchange', () => {
   const id = location.hash.slice(1);
-  if (S && id !== S.id && S.projects.some(v => v.id === id)) visit(id).then(() => scrollTo(0, 0));
+  if (S && id !== S.id && S.projects.some(v => v.id === id && !v.removed)) visit(id).then(() => scrollTo(0, 0));
 });
 $('add').onclick = () => { const id = Math.random().toString(36).slice(2, 10); chosenBlock = {video: S.id, piece: id, scene: id}; S.project.scenes.push({id, title: 'New scene', prompt: '', seconds: 8, cut: false, place: 'auto'}); buildScenes(); later(); };
 $('openScript').onclick = () => {
