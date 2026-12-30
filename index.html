@@ -66,7 +66,7 @@ button:disabled{opacity:.45;cursor:default}
 .card{border:1px solid var(--line);border-radius:8px;padding:12px}.card .frame{aspect-ratio:4/3;margin-bottom:10px}.card .frame img{object-fit:contain}.card label{margin-bottom:8px}.card textarea{min-height:60px}.card button{padding:5px 10px;font-size:14px;margin:0 4px 4px 0}
 .finish{display:grid;gap:20px;margin:12px 0 32px;align-items:start}
 .pair{display:grid;grid-template-columns:200px 1fr;gap:20px}.pair .button{margin-top:10px}
-#tube progress{width:100%;accent-color:var(--go)}.posted{margin:10px 0 0}.posted small{display:block;color:var(--soft)}#tubeSteps{padding-left:20px;margin:0 0 10px}#tubeSteps li{margin-bottom:4px}
+#places{display:contents}#places progress{width:100%;accent-color:var(--go)}.posted{margin:10px 0 0}.posted small{display:block;color:var(--soft)}#setups ol{padding-left:20px;margin:0 0 10px}#setups li{margin-bottom:4px}
 #lines{max-height:330px;overflow:auto;margin-bottom:8px;padding:4px}
 .line{display:grid;grid-template-columns:72px 72px 1fr auto;gap:6px;margin-bottom:6px}.line input{margin:0;padding:6px 8px}.line input[type=number]{appearance:textfield;-moz-appearance:textfield}.line button{padding:4px 10px}
 .posts{display:grid;grid-template-columns:1fr 1fr;gap:28px}.posts h3{font-size:16px;margin:4px 0 10px}.posts label{margin-bottom:4px}
@@ -255,24 +255,10 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
           <div class="field"><label>Description<textarea data-post="description" rows="6"></textarea></label></div>
           <div class="field"><label>Tags<textarea data-post="tags" rows="3"></textarea></label></div></div>
       </div>
-      <p class="note">Instagram asks you to say so when a realistic video is made with AI. Look for that setting when you upload. For YouTube the app sets it.</p>
+      <p class="note">Both platforms ask you to say so when a realistic video is made with AI. The app does that when it posts. If you upload by hand, look for that setting.</p>
       <div class="blockEnd"><span class="err" id="postErr" role="alert"></span><button id="oldPost">Bring back the previous texts</button><button id="writePost"></button></div>
     </div>
-    <div class="block" id="tube">
-      <h2>Post to YouTube</h2>
-      <div class="pair">
-        <div class="frame v" id="tubeFrame"></div>
-        <div>
-          <p id="tubeWhat"></p>
-          <label id="tubeFilePart">Version<select id="tubeFile"></select></label>
-          <label>Who can see it<select id="tubePrivacy"><option value="private">Private: only you</option><option value="unlisted">Unlisted: anyone with the link</option><option value="public">Public: everyone</option></select></label>
-          <p class="note" id="tubeNote"></p>
-          <progress id="tubeBar" max="1" aria-label="Upload"></progress>
-          <div id="tubePosts"></div>
-        </div>
-      </div>
-      <div class="blockEnd"><span class="err" id="tubeErr" role="alert"></span><button class="main" id="tubePost"></button></div>
-    </div>
+    <div id="places"></div>
   </section>
   </div>
 </main>
@@ -302,19 +288,7 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
   <h2>API settings</h2>
   <p class="note">These keys work for all your videos. They are saved only in this app's folder on this computer. Without a key for the service that films, the app runs in practice mode and makes colored test video for free.</p>
   <div id="apis"></div>
-  <div class="api" id="tubeSetup">
-    <h3>YouTube<span id="tubeState"></span></h3>
-    <p class="note">Posts your finished videos when you press the button. Set it up once, with the Google account of your channel:</p>
-    <ol class="note" id="tubeSteps">
-      <li><a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open YouTube Data API v3</a>, make a project if Google asks for one, and press “Enable”. It is free.</li>
-      <li><a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noopener">Open the sign-in page for personal use</a> in the same project and create a client. If Google asks for a type, choose “Desktop app”.</li>
-      <li>Copy the client ID and the client secret into the fields here. Google shows the secret only once.</li>
-      <li>Press “Connect YouTube”, choose your channel and allow both permissions.</li>
-    </ol>
-    <div class="keyRow" id="tubeKeys"><input id="tubeClient" aria-label="Client ID" placeholder="Client ID" autocomplete="off"><input id="tubeSecret" type="password" aria-label="Client secret" placeholder="Client secret" autocomplete="off"><button type="button" id="tubeSave">Save</button></div>
-    <div class="keyRow"><a class="button main" id="tubeConnect" href="/youtube" target="_blank">Connect YouTube</a><button type="button" id="tubeOff">Disconnect</button><button type="button" id="tubeForget">Remove ID and secret</button></div>
-    <p class="err" id="tubeSetupErr" role="alert"></p>
-  </div>
+  <div id="setups"></div>
   <button>Close</button>
 </form></dialog>
 <script>
@@ -374,12 +348,12 @@ function open(j) {
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'youtube', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes', 'opening', 'models', 'longest', 'roots', 'apart', 'edited', 'footage', 'timeline']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'posting', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes', 'opening', 'models', 'longest', 'roots', 'apart', 'edited', 'footage', 'timeline']) S[k] = j[k];
   if (!endTimer && !endSaving) { S.ending = j.ending; S.ending_text = j.ending_text; S.all_series = j.all_series; }
   if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
     && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
   if (!postTimer && !postSaving) S.post = j.post;
-  if ($('keyBox').open) paintTubeSetup();
+  if ($('keyBox').open) paintSetups();
   paint();
 }
 let unsaved = 0;
@@ -1512,95 +1486,135 @@ $('oldPost').onclick = async () => {
   try { take(await post('/api/post', {back: true})); } catch (e) { show(e); }
 };
 
-// ---------- posting to YouTube ----------
-let tubeFor, tubeFile = '', tubeAsked = false, tubeSaid = '';
+// ---------- posting to YouTube and Instagram ----------
+const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+const POSTS = {
+  youtube: {name: 'YouTube', id: 'Client ID', secret: 'Client secret', about: 'Posts your finished videos when you press the button. Set it up once, with the Google account of your channel:', steps: [
+    link('https://console.cloud.google.com/apis/library/youtube.googleapis.com', 'Open YouTube Data API v3') + ', make a project if Google asks for one, and press “Enable”. It is free.',
+    link('https://console.cloud.google.com/auth/overview/personal', 'Open the sign-in page for personal use') + ' in the same project and create a client. If Google asks for a type, choose “Desktop app”.',
+    'Copy the client ID and the client secret into the fields here. Google shows the secret only once.',
+    'Press “Connect YouTube”, choose your channel and allow both permissions.']},
+  instagram: {name: 'Instagram', id: 'App ID', secret: 'App secret', about: 'Posts your finished videos as reels when you press the button. Your Instagram has to be a creator or business account that is linked to a Facebook Page. Set it up once:', steps: [
+    link('https://developers.facebook.com/apps/', 'Open your apps at Meta') + ' with the Facebook account that owns the Page. Create an app and choose “Manage messaging & content on Instagram”.',
+    'Customize that use case, open “API setup with Facebook login” and press “Add all required permissions”.',
+    'In “App settings”, “Basic”, copy the app ID and the app secret into the fields here.',
+    'Press “Connect Instagram”, choose your Page and your Instagram account, and allow everything. If Facebook says that the address is not allowed, add <b>http://localhost:' + (location.port || 80) + '/</b> to “Valid OAuth redirect URIs” in the settings of Facebook Login.']},
+};
+for (const [k, p] of Object.entries(POSTS)) {
+  const of = id => k + id;
+  $('places').insertAdjacentHTML('beforeend', `<div class="block" id="${of('Block')}"><h2>Post to ${p.name}</h2><div class="pair"><div class="frame v" id="${of('Frame')}"></div><div>
+    <p id="${of('What')}"></p><label id="${of('FilePart')}">Version<select id="${of('File')}"></select></label>
+    ${k === 'youtube' ? '<label>Who can see it<select id="youtubePrivacy"><option value="private">Private: only you</option><option value="unlisted">Unlisted: anyone with the link</option><option value="public">Public: everyone</option></select></label>' : ''}
+    <p class="note" id="${of('Note')}"></p><progress id="${of('Bar')}" max="1" aria-label="Upload"></progress><div id="${of('Posts')}"></div></div></div>
+    <div class="blockEnd"><span class="err" id="${of('Err')}" role="alert"></span><button class="main" id="${of('Post')}"></button></div></div>`);
+  $('setups').insertAdjacentHTML('beforeend', `<div class="api" id="${of('Setup')}"><h3>${p.name}<span id="${of('State')}"></span></h3><p class="note" id="${of('About')}">${p.about}</p>
+    <ol class="note" id="${of('Steps')}">${p.steps.map(t => `<li>${t}</li>`).join('')}</ol>
+    <div class="keyRow" id="${of('Keys')}"><input id="${of('Client')}" aria-label="${p.name}: ${p.id}" autocomplete="off"><input id="${of('Secret')}" type="password" aria-label="${p.name}: ${p.secret}" autocomplete="off"><button type="button" id="${of('Save')}">Save</button></div>
+    <div class="keyRow"><a class="button main" id="${of('Connect')}" href="/${k}" target="_blank">Connect ${p.name}</a><button type="button" id="${of('Off')}">Disconnect</button><button type="button" id="${of('Forget')}">Remove both</button></div>
+    <p class="err" id="${of('SetupErr')}" role="alert"></p></div>`);
+  Object.assign(p, {open: null, file: '', asked: false, said: ''});
+  $(of('File')).onchange = () => { p.file = $(of('File')).value; paint(); };
+  if (k === 'youtube') $('youtubePrivacy').onchange = () => paint();
+  $(of('Post')).onclick = () => postTo(k);
+  const send = async body => {
+    $(of('SetupErr')).textContent = '';
+    try { take(await post('/api/' + k, body)); $(of('Client')).value = $(of('Secret')).value = ''; }
+    catch (e) { $(of('SetupErr')).textContent = e.message; }
+  };
+  $(of('Save')).onclick = () => send({do: 'client', client: $(of('Client')).value, secret: $(of('Secret')).value});
+  $(of('Off')).onclick = () => send({do: 'disconnect'});
+  $(of('Forget')).onclick = () => send({do: 'forget'});
+  $(of('Client')).onkeydown = $(of('Secret')).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $(of('Save')).click(); } };
+}
 const SEEN = {private: 'Private', unlisted: 'Unlisted', public: 'Public'};
-function paintTube() {
-  const y = S.youtube, job = y.job, busy = tubeAsked || job?.status === 'working', posts = y.posts.filter(x => !x.gone);
-  if (tubeFor !== S.id) {
-    tubeFor = S.id; tubeSaid = tubeFile = '';
-    $('tubePrivacy').value = y.privacy;
-    // The person may have made it public on YouTube itself; the app asks when the video is opened.
-    if (y.connected && posts.some(x => x.privacy !== 'public' || x.cover === 'waiting')) post('/api/youtube', {do: 'look'}).catch(() => {});
+// The first line of what people will read: the title on YouTube, the caption on Instagram.
+const headline = k => (k === 'youtube' ? S.post.title : S.post.instagram).trim().split('\n')[0];
+function paintPlace(k) {
+  const p = POSTS[k], e = id => $(k + id), y = S.posting[k], files = S.posting.files, job = y.job, busy = p.asked || job?.status === 'working', posts = y.posts.filter(x => !x.gone);
+  if (p.open !== S.id) {
+    Object.assign(p, {open: S.id, file: '', said: ''});
+    if (k === 'youtube') {
+      $('youtubePrivacy').value = S.posting.privacy;
+      // The person may have made it public on YouTube itself; the app asks when the video is opened.
+      if (y.connected && posts.some(x => x.privacy !== 'public' || x.cover === 'waiting')) post('/api/youtube', {do: 'look'}).catch(() => {});
+    }
   }
-  const list = JSON.stringify(y.files);
-  if ($('tubeFile').dataset.now !== list) {
-    $('tubeFile').dataset.now = list;
-    $('tubeFile').replaceChildren(...y.files.map(f => el('option', {value: f.file, textContent: f.name})));
-    if (y.files.some(f => f.file === tubeFile)) $('tubeFile').value = tubeFile; // else the best one, which is the first
+  const list = JSON.stringify(files);
+  if (e('File').dataset.now !== list) {
+    e('File').dataset.now = list;
+    e('File').replaceChildren(...files.map(f => el('option', {value: f.file, textContent: f.name})));
+    if (files.some(f => f.file === p.file)) e('File').value = p.file; // else the best one, which is the first
   }
-  const file = y.files.find(f => f.file === $('tubeFile').value), cover = asset('cover'), due = !!S.finished && (working('ending') || working('subtitles') || working('film') || (S.ending_text && !usable('ending') && !asset('ending').error));
-  $('tubeFilePart').hidden = y.files.length < 2;
+  const file = files.find(f => f.file === e('File').value), cover = asset('cover');
+  const due = working('ending') || working('subtitles') || working('film') || (S.ending_text && !usable('ending') && !asset('ending').error);
+  e('FilePart').hidden = files.length < 2;
   const src = file ? '/media/' + file.file : '';
-  if ($('tubeFrame').dataset.src !== src) {
-    $('tubeFrame').dataset.src = src;
-    $('tubeFrame').className = shape();
-    $('tubeFrame').replaceChildren(...(file ? [el('video', {src, controls: true, preload: 'metadata', playsInline: true})] : []));
+  if (e('Frame').dataset.src !== src) {
+    e('Frame').dataset.src = src;
+    e('Frame').className = shape();
+    e('Frame').replaceChildren(...(file ? [el('video', {src, controls: true, preload: 'none', playsInline: true})] : []));
   }
-  const video = $('tubeFrame').querySelector('video'), poster = cover.file ? '/media/' + cover.file : '';
+  const video = e('Frame').querySelector('video'), poster = cover.file ? '/media/' + cover.file : '';
   if (video && video.getAttribute('poster') !== poster) video.setAttribute('poster', poster);
-  const title = S.post.title.trim(), again = posts.some(x => x.file === file?.file);
-  $('tubeWhat').replaceChildren(...(title ? [el('b', {textContent: title})] : ['Write a YouTube title above first.']));
-  $('tubeNote').textContent = S.mode !== 'real' ? 'Practice videos are not posted.' : due ? 'The newest version is still being made.'
-    : `${y.connected ? `Goes to “${y.channel}” with` : 'With'} the title, description and tags above${cover.file ? ' and your cover' : ''}, marked as made with AI and not made for kids.` + (file && file.height < 700 ? ` This is the ${file.height}p draft.` : '');
-  $('tubeBar').hidden = !busy;
-  if (busy && job?.sent) $('tubeBar').value = job.sent / job.size; else $('tubeBar').removeAttribute('value');
-  $('tubePost').textContent = !y.connected ? (y.again ? 'Connect YouTube again' : 'Connect YouTube') : busy ? (job?.sent ? `Uploading, ${Math.round(100 * job.sent / job.size)}%` : 'Uploading…')
-    : job?.status === 'failed' ? 'Post to YouTube again' : again ? 'Post it once more' : 'Post to YouTube';
-  $('tubePost').disabled = y.connected && (busy || !file || !title || !!due);
-  $('tubePost').className = again && y.connected ? '' : 'main';
-  $('tubePrivacy').disabled = $('tubeFile').disabled = busy;
-  $('tubeErr').textContent = busy ? '' : tubeSaid || (job?.status === 'failed' ? job.error : '');
+  const title = headline(k), again = posts.some(x => x.file === file?.file);
+  e('What').replaceChildren(...(title ? [el('b', {textContent: title})] : [k === 'youtube' ? 'Write a YouTube title above first.' : 'Write the Instagram caption above first.']));
+  e('Note').textContent = S.mode !== 'real' ? 'Practice videos are not posted.' : due ? 'The newest version is still being made.'
+    : (y.connected ? `Goes to “${y.channel}” with ` : 'With ')
+      + (k === 'youtube' ? `the title, description and tags above${cover.file ? ' and your cover' : ''}, marked as made with AI and not made for kids.`
+        : `the caption above, marked as made with AI. Instagram has no private posts: everyone sees it at once.${cover.file ? ' Your cover is shown for the last tenth of a second, because Instagram takes the cover from the video.' : ''}`)
+      + (file && file.height < 700 ? ` This is the ${file.height}p draft.` : '');
+  e('Bar').hidden = !busy;
+  const part = busy && job?.sent ? job.sent / job.size : 0;
+  if (part && part < 1) e('Bar').value = part; else e('Bar').removeAttribute('value');
+  e('Post').textContent = !y.connected ? `Connect ${p.name}${y.again ? ' again' : ''}` : busy ? job?.step || (part >= 1 ? `${p.name} is processing it…` : part ? `Uploading, ${Math.round(100 * part)}%` : 'Uploading…')
+    : job?.status === 'failed' ? `Post to ${p.name} again` : again ? 'Post it once more' : `Post to ${p.name}`;
+  e('Post').disabled = y.connected && (busy || !file || !title || !!due);
+  e('Post').className = again && y.connected ? '' : 'main';
+  e('File').disabled = busy;
+  if (k === 'youtube') $('youtubePrivacy').disabled = busy;
+  e('Err').textContent = busy ? '' : p.said || (job?.status === 'failed' ? job.error : '');
   const now = JSON.stringify(y.posts);
-  if ($('tubePosts').dataset.now !== now) {
-    $('tubePosts').dataset.now = now;
-    $('tubePosts').replaceChildren(...posts.slice().reverse().map(x => el('p', {className: 'posted'},
-      el('b', {textContent: 'On YouTube: '}), el('a', {href: 'https://youtu.be/' + x.id, target: '_blank', rel: 'noopener', textContent: x.title}),
-      ` · ${SEEN[x.privacy] || x.privacy} · ${new Date(x.at * 1000).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})} · `,
-      el('a', {href: `https://studio.youtube.com/video/${x.id}/edit`, target: '_blank', rel: 'noopener', textContent: x.privacy === 'public' ? 'Change it in YouTube Studio' : 'Make it public in YouTube Studio'}),
+  if (e('Posts').dataset.now !== now) {
+    e('Posts').dataset.now = now;
+    e('Posts').replaceChildren(...posts.slice().reverse().map(x => el('p', {className: 'posted'},
+      el('b', {textContent: `On ${p.name}: `}), el('a', {href: x.link || (k === 'youtube' ? 'https://youtu.be/' + x.id : 'https://www.instagram.com/' + encodeURIComponent(y.channel.slice(1))), target: '_blank', rel: 'noopener', textContent: x.title}),
+      ` · ${SEEN[x.privacy] || x.privacy} · ${new Date(x.at * 1000).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}`,
+      ...(k === 'youtube' ? [' · ', el('a', {href: `https://studio.youtube.com/video/${x.id}/edit`, target: '_blank', rel: 'noopener', textContent: x.privacy === 'public' ? 'Change it in YouTube Studio' : 'Make it public in YouTube Studio'})] : []),
       ...(x.cover && x.cover !== 'sent' ? [el('small', {textContent: x.cover === 'waiting' ? 'The cover follows when YouTube has processed the video.' : x.cover})] : []))));
   }
 }
-$('tubeFile').onchange = () => { tubeFile = $('tubeFile').value; paint(); };
-$('tubePrivacy').onchange = () => paint();
-$('tubePost').onclick = async () => {
-  if (!S.youtube.connected) return openSettings('youtube');
-  const mine = S, file = $('tubeFile').value, privacy = $('tubePrivacy').value, again = S.youtube.posts.some(x => !x.gone && x.file === file);
-  $('payTitle').textContent = again ? 'Post it once more?' : 'Post to YouTube?';
-  $('payText').textContent = `“${S.post.title.trim()}” goes to “${S.youtube.channel}”. ` + {private: 'Only you will see it.', unlisted: 'Anyone with the link can see it.', public: 'Everyone can see it at once, and your subscribers may be told.'}[privacy]
-    + (again ? ' This version is there already, so your channel will have it twice.' : '');
+async function postTo(k) {
+  const p = POSTS[k], y = S.posting[k];
+  if (!y.connected) return openSettings(k);
+  const mine = S, file = $(k + 'File').value, privacy = k === 'youtube' ? $('youtubePrivacy').value : 'public', again = y.posts.some(x => !x.gone && x.file === file);
+  $('payTitle').textContent = again ? 'Post it once more?' : `Post to ${p.name}?`;
+  $('payText').textContent = `“${headline(k)}” goes to “${y.channel}”. ` + (k === 'instagram' ? 'Everyone can see it at once.' : {private: 'Only you will see it.', unlisted: 'Anyone with the link can see it.', public: 'Everyone can see it at once, and your subscribers may be told.'}[privacy])
+    + (again ? ' This version is there already, so people will see it twice.' : '');
   $('payYes').textContent = 'Post';
   $('payBox').returnValue = '';
   $('payBox').showModal();
   if (!await new Promise(done => { $('payBox').onclose = () => done($('payBox').returnValue === 'yes'); }) || S !== mine) return;
-  tubeSaid = ''; tubeAsked = true; paint();
+  p.said = ''; p.asked = true; paint();
   if (timer) save();
   if (postTimer) savePost();
   await saving;
-  try { const j = await post('/api/youtube', {do: 'post', file, privacy, again}, mine.id); tubeAsked = false; take(j); }
-  catch (e) { tubeAsked = false; if (S === mine) { tubeSaid = e.message; paint(); } }
-};
-function paintTubeSetup() {
-  const y = S.youtube;
-  $('tubeState').textContent = y.connected ? `Connected to “${y.channel}”` : y.again ? 'Google ended the sign-in. Connect again' : y.client ? 'Ready to connect' : 'Not set up';
-  $('tubeState').className = y.connected ? 'saved' : 'note';
-  $('tubeSteps').hidden = y.connected || y.again;
-  $('tubeKeys').hidden = $('tubeForget').hidden = y.connected;
-  $('tubeForget').hidden ||= !y.client;
-  $('tubeConnect').hidden = y.connected || !y.client;
-  $('tubeOff').hidden = !y.connected;
-  $('tubeClient').placeholder = y.client ? 'Client ID is saved' : 'Client ID';
-  $('tubeSecret').placeholder = y.client ? 'Client secret is saved' : 'Client secret';
+  try { const j = await post('/api/' + k, {do: 'post', file, privacy, again}, mine.id); p.asked = false; take(j); }
+  catch (e) { p.asked = false; if (S === mine) { p.said = e.message; paint(); } }
 }
-async function tubeDo(body) {
-  $('tubeSetupErr').textContent = '';
-  try { take(await post('/api/youtube', body)); $('tubeClient').value = $('tubeSecret').value = ''; }
-  catch (e) { $('tubeSetupErr').textContent = e.message; }
+function paintSetups() {
+  for (const [k, p] of Object.entries(POSTS)) {
+    const y = S.posting[k], e = id => $(k + id);
+    e('State').textContent = y.connected ? `Connected to “${y.channel}”` : y.again ? 'The sign-in ended. Connect again' : y.client ? 'Ready to connect' : 'Not set up';
+    e('State').className = y.connected ? 'saved' : 'note';
+    e('Steps').hidden = e('About').hidden = y.connected || y.again;
+    e('Keys').hidden = y.connected;
+    e('Forget').hidden = y.connected || !y.client;
+    e('Connect').hidden = y.connected || !y.client;
+    e('Off').hidden = !y.connected;
+    e('Client').placeholder = p.id + (y.client ? ' is saved' : '');
+    e('Secret').placeholder = p.secret + (y.client ? ' is saved' : '');
+  }
 }
-$('tubeSave').onclick = () => tubeDo({do: 'client', client: $('tubeClient').value, secret: $('tubeSecret').value});
-$('tubeOff').onclick = () => tubeDo({do: 'disconnect'});
-$('tubeForget').onclick = () => tubeDo({do: 'forget'});
-$('tubeClient').onkeydown = $('tubeSecret').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('tubeSave').click(); } };
 
 function download(id, a, what) {
   $(id).hidden = !a.file || a.mode !== S.mode;
@@ -1612,7 +1626,7 @@ function paintFinish(one) {
   $('finishNote').textContent = !ready ? `You can add these when your video is ${one ? 'filmed' : 'joined'}.`
     : !one && film.outdated ? 'These are made from the joined video above. You changed something since it was joined, so join it again first if you want them on the new version.' : '';
   if (!ready) return;
-  paintPost(); paintTube();
+  paintPost(); Object.keys(POSTS).forEach(paintPlace);
   const subs = asset('subtitles'), busy = working('subtitles'), mine = subs.file && subs.mode === S.mode;
   const known = ready.heard && (S.lines.length > 0 || !!S.project.caption.trim());
   if ($('lines').dataset.now !== JSON.stringify(S.lines)) buildLines();
@@ -1711,9 +1725,9 @@ $('scriptFile').onchange = async e => {
 // One row for each API the server knows (APIS in server.py).
 $('openKey').onclick = () => openSettings();
 function openSettings(id) {
-  buildApis(); paintTubeSetup();
+  buildApis(); paintSetups();
   $('keyBox').showModal();
-  if (id === 'youtube') { $('tubeSetup').scrollIntoView(); (S.youtube.client ? $('tubeConnect') : $('tubeClient')).focus({preventScroll: true}); }
+  if (POSTS[id]) { $(id + 'Setup').scrollIntoView(); $(id + (S.posting[id].client ? 'Connect' : 'Client')).focus({preventScroll: true}); }
   else if (id) $('key-' + id).focus();
 }
 function buildApis() {

@@ -86,7 +86,7 @@ the video by the app in step 3.
 
 A series holds videos that share people, places and things. Every video belongs to one, and "+ New series" starts another.
 The list on the left shows the videos of the open series; press one to open it. In a narrow window the list is behind the "Episodes" button.
-Tick "Instagram" or "YouTube" under a video once you have published it there. A public post from the app ticks "YouTube" itself. "Show" above the
+Tick "Instagram" or "YouTube" under a video once you have published it there. A public post from the app ticks it by itself. "Show" above the
 list leaves only the videos that are unpublished (on neither), not on Instagram, not on YouTube, or missing on one or both. A new video
 keeps the main character, the look and the shape of the one you have open. "Someone from this series" makes any of its people the main character.
 
@@ -152,6 +152,14 @@ They are on the page "Subtitles and post" when a video is finished (filmed in on
   3. Paste its client ID and secret into the app, press "Connect YouTube", choose the channel and allow both permissions.
 
   With an ordinary project in "Testing" instead of a personal one, Google ends the sign-in every 7 days, and you connect again.
+- **Post to Instagram.** The button publishes the finished video as a reel with your caption, marked as made with AI. Instagram has no private
+  posts, so everyone sees it at once. Instagram takes a cover picture only from a public web address, so the app adds your cover as the last
+  tenth of a second of the reel and tells Instagram to use that moment.
+
+  Your Instagram has to be a creator or business account linked to a Facebook Page. Set it up once in "API settings":
+  1. In https://developers.facebook.com/apps/ create an app with the use case "Manage messaging & content on Instagram".
+  2. In that use case open "API setup with Facebook login" and press "Add all required permissions".
+  3. Paste the app ID and secret ("App settings", "Basic") into the app, press "Connect Instagram", and choose your Page and Instagram account.
 
 The letters are Montserrat, under the SIL Open Font License (OFL.txt).
 

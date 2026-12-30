@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import finish
+import instagram
 import scenario
 import youtube
 from finish import Problem
@@ -1654,7 +1655,7 @@ def signature(pr, key):
 
 def view(pr):
     with lock:
-        posted = post_view(pr)
+        posting = post_view(pr)
         ids = {t["id"] for t in takes(pr)}
         assets = {}
         for key, a in pr["assets"].items():
@@ -1688,7 +1689,7 @@ def view(pr):
                 "cast": cast(pr), "changes": changes(pr) if pr["project"]["split"] == "auto" else {}, "pictures": {t["id"]: picture_count(pr, t) for t in takes(pr)}, "finished": done, "lines": pr.get("lines") or [], "cover": pr.get("cover") or clean_cover({"at": 1}),
                 "post": clean_post(pr.get("post", {})), "old_post": "old_post" in pr,
                 "post_limits": dict(finish.POST_LIMITS, hashtags=finish.INSTAGRAM_HASHTAGS),
-                "claude": bool(read_key("anthropic")), "youtube": posted,
+                "claude": bool(read_key("anthropic")), "posting": posting,
                 "apis": [dict(a, id=n, saved=bool(read_key(n)), video=n in SERVICES) for n, a in APIS.items()],
                 "id": pr["id"], "rev": pr["rev"], "projects": projects, "project": pr["project"], "starts": pr["starts"], "roots": roots(pr), "apart": pr.get("apart", []), "assets": assets,
                 "edited": pr.get("edit") is not None, "footage": footage(pr, True),
@@ -1698,10 +1699,12 @@ def view(pr):
                 "keys": [n for n in SERVICES if read_key(n)], "longest": longest(pr), "longest_scene": LONGEST_TAKE}
 
 
-# ---------- posting to YouTube ----------
+# ---------- posting to YouTube and Instagram ----------
 
 PARCELS = DATA / "posting"  # copies of what is being uploaded, because the originals can be made again meanwhile
-account = youtube.Account(lambda: read_key("youtube"), lambda text: write_key("youtube", text))
+accounts = {"youtube": youtube.Account(lambda: read_key("youtube"), lambda text: write_key("youtube", text)),
+            "instagram": instagram.Account(lambda: read_key("instagram"), lambda text: write_key("instagram", text))}
+PLACE_NAMES = {"youtube": "YouTube", "instagram": "Instagram"}
 looking = {}  # id of a video on YouTube -> when the app last asked about it
 
 
@@ -1726,51 +1729,62 @@ def video_size(name):  # a file never changes under the same name
 
 
 def post_view(pr):
-    y = pr.get("youtube", {})
-    job = y.get("job")
-    return dict(account.shown(), privacy=state.get("youtube_privacy", "private"), files=postable(pr), posts=y.get("posts", []),
-                job=job and {k: job.get(k) for k in ("status", "error", "sent", "size", "title", "privacy")})
+    out = {}
+    for where, account in accounts.items():
+        job = pr.get(where, {}).get("job")
+        out[where] = dict(account.shown(), posts=pr.get(where, {}).get("posts", []),
+                          job=job and {k: job.get(k) for k in ("status", "error", "sent", "size", "step")})
+    return dict(out, privacy=state.get("youtube_privacy", "private"), files=postable(pr))
 
 
-def post_to_youtube(pr, body):
+def start_post(pr, where, body):
     """Starts the upload that the person asked for. Nothing else in the app calls this."""
     with lock:
-        y = pr.setdefault("youtube", {})
-        old, privacy = y.get("job"), body.get("privacy")
+        y, texts = pr.setdefault(where, {}), clean_post(pr.get("post", {}))
+        old = y.get("job")
         if old and old["status"] == "working":
             raise Problem("This video is being uploaded already.")
-        if not account.shown()["connected"]:
-            raise Problem("Connect YouTube first.")
-        if privacy not in youtube.PRIVACY:
-            raise Problem("Choose who can see it.")
+        if not accounts[where].shown()["connected"]:
+            raise Problem("Connect %s first." % PLACE_NAMES[where])
         if body.get("file") not in [x["file"] for x in postable(pr)]:
             raise Problem("This version was made again meanwhile. Look at the new one, then post it.")
         if any(x["file"] == body["file"] and not x.get("gone") for x in y.get("posts", [])) and not body.get("again"):
-            raise Problem("This version is on YouTube already.")
-        texts = clean_post(pr.get("post", {}))
-        made = youtube.video_body(texts["title"], texts["description"], texts["tags"], privacy)
-        if not made["snippet"]["title"]:
-            raise Problem("Write a YouTube title first.")
-        if len(made["snippet"]["title"]) > finish.POST_LIMITS["title"] or len(made["snippet"]["description"]) > finish.POST_LIMITS["description"]:
-            raise Problem("The title or the description is too long for YouTube.")
+            raise Problem("This version is on %s already." % PLACE_NAMES[where])
+        privacy = body.get("privacy") if where == "youtube" else "public"
+        if privacy not in youtube.PRIVACY:
+            raise Problem("Choose who can see it.")
+        if where == "youtube":
+            made = youtube.video_body(texts["title"], texts["description"], texts["tags"], privacy)
+            title = made["snippet"]["title"]
+            if not title:
+                raise Problem("Write a YouTube title first.")
+            if len(title) > finish.POST_LIMITS["title"] or len(made["snippet"]["description"]) > finish.POST_LIMITS["description"]:
+                raise Problem("The title or the description is too long for YouTube.")
+        else:
+            made = texts["instagram"].strip()
+            title = made.splitlines()[0][:100] if made else ""
+            if not made:
+                raise Problem("Write the Instagram caption first.")
+            if len(made) > finish.POST_LIMITS["instagram"]:
+                raise Problem("The caption is too long for Instagram.")
         cover = pr["assets"].get("cover", {})
         if old and old["file"] == body["file"] and old["body"] == made and old.get("address") and (PARCELS / old["video"]).is_file():
             y["job"] = dict(old, status="working", error=None)  # goes on where it stopped
         else:
             PARCELS.mkdir(exist_ok=True)
-            parcel = "%s-%d" % (pr["id"], time.time() * 1000)
+            parcel = "%s-%s-%d" % (where, pr["id"], time.time() * 1000)
             shutil.copyfile(MEDIA / body["file"], PARCELS / (parcel + ".mp4"))
             if cover.get("file") and cover.get("mode") == "real" and (MEDIA / cover["file"]).is_file():
                 shutil.copyfile(MEDIA / cover["file"], PARCELS / (parcel + ".jpg"))
-            before = old and ({k: old[k] for k in ("address", "size", "file", "privacy", "video", "title")} if old.get("address") else old.get("before"))
+            before = old and ({k: old.get(k) for k in ("address", "size", "file", "privacy", "video", "title", "body", "began")} if old.get("address") else old.get("before"))
             if old and old.get("video") and not (before and before["video"] == old["video"]):
                 drop_parcel(old["video"])
-            y["job"] = {"status": "working", "error": None, "file": body["file"], "video": parcel + ".mp4", "body": made, "sent": 0,
-                        "size": (PARCELS / (parcel + ".mp4")).stat().st_size, "title": made["snippet"]["title"], "privacy": privacy,
-                        "before": before}
-        state["youtube_privacy"] = privacy
+            y["job"] = {"status": "working", "error": None, "file": body["file"], "video": parcel + ".mp4", "body": made, "sent": 0, "began": int(time.time()),
+                        "size": (PARCELS / (parcel + ".mp4")).stat().st_size, "title": title, "privacy": privacy, "before": before}
+        if where == "youtube":
+            state["youtube_privacy"] = privacy
         save_state()
-    pool.submit(upload, pr)
+    pool.submit(upload, pr, where)
 
 
 def drop_parcel(name):
@@ -1778,57 +1792,116 @@ def drop_parcel(name):
         (PARCELS / name).with_suffix(ending).unlink(missing_ok=True)
 
 
-def on_youtube(pr, job, video):
-    """Writes down that a video is on the channel now."""
-    has_cover = (PARCELS / job["video"]).with_suffix(".jpg").is_file()
+def posted(pr, where, job, item):
+    """Writes down that a video is on the channel or the profile now."""
+    has_cover = where == "youtube" and (PARCELS / job["video"]).with_suffix(".jpg").is_file()
     with lock:
-        y = pr["youtube"]
-        y.setdefault("posts", []).append({"id": video["id"], "file": job["file"], "title": job["title"], "at": int(time.time()), "privacy": job["privacy"],
-                                          "cover": "waiting" if has_cover else None, "picture": job["video"][:-4] + ".jpg"})
+        y = pr[where]
+        y.setdefault("posts", []).append({"id": item["id"], "link": item.get("link") or "", "file": job["file"], "title": job["title"], "at": int(time.time()),
+                                          "privacy": job["privacy"], "cover": "waiting" if has_cover else None, "picture": job["video"][:-4] + ".jpg"})
         if job["privacy"] == "public":
-            pr["published"] = sorted(set(pr.get("published", [])) | {"youtube"})
+            pr["published"] = sorted(set(pr.get("published", [])) | {where})
         save_state()
-    (PARCELS / job["video"]).unlink(missing_ok=True)
+    if has_cover:
+        (PARCELS / job["video"]).unlink(missing_ok=True)
+    else:
+        drop_parcel(job["video"])
 
 
-def upload(pr):
-    job = pr["youtube"]["job"]
+def arrived_before(where, before):
+    """An earlier upload stopped halfway. If it did get through after all, this returns what is there, so that it is not posted twice."""
+    try:
+        if where == "youtube":
+            video, _ = youtube.arrived(accounts[where], before["address"], before["size"])
+            return video if video and video.get("id") else None
+        if instagram.state_of(accounts[where], before["address"]).get("status_code") == "PUBLISHED":
+            return instagram.find(accounts[where], "", before["body"], before["began"])
+    except youtube.Refused as e:
+        if e.lost or e.gone:
+            raise
+    return None  # the unfinished upload was thrown away
+
+
+def for_instagram(source, cover, target):
+    """A copy the way Instagram wants it. Instagram takes a cover picture only from a public web address, but it can show a moment
+    of the video as the cover. So the cover becomes the last tenth of a second. Returns that moment in milliseconds, or None without a cover."""
+    info = subprocess.run([ffmpeg_path(), "-hide_banner", "-i", str(source)], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace").stderr
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
+    if not m:
+        raise Problem("The app could not read the video.")
+    length = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    sound = ["-c:a", "aac", "-b:a", "128k", "-ar", 48000] if has_audio(source) else []
+    if not cover.is_file():
+        ffmpeg("-i", source, "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", *sound, "-movflags", "+faststart", target)
+        return None
+    rate = re.search(r"([\d.]+) fps", info)
+    rate, (w, h) = float(rate.group(1)) if rate else 24, picture_size(source)
+    rate = min(60, max(24, rate))
+    picture = 3 / rate
+    ffmpeg("-i", source, "-loop", 1, "-framerate", rate, "-t", "%.4f" % picture, "-i", cover, "-filter_complex",
+           "[0:v]fps=%s,setsar=1,format=yuv420p[a];[1:v]scale=%d:%d,setsar=1,format=yuv420p[b];[a][b]concat=n=2:v=1[v]" % (rate, w, h)
+           + (";[0:a]apad[s]" if sound else ""), "-map", "[v]", *(["-map", "[s]"] + sound if sound else []), "-t", "%.3f" % (length + picture),
+           "-c:v", "libx264", "-preset", "fast", "-crf", 17, "-force_key_frames", "%.3f" % length, "-movflags", "+faststart", target)
+    return int((length + picture / 2) * 1000)
+
+
+def deliver(where, job):
+    """Takes a video to its platform and returns {"id", "link"} of the post."""
+    account, video, told = accounts[where], PARCELS / job["video"], lambda n: job.update(sent=n)
+
+    def note(**news):
+        with lock:
+            job.update(news)
+            save_state()
+    if where == "youtube":
+        if not job.get("address"):
+            note(address=youtube.begin_upload(account, job["body"], job["size"]))
+        return youtube.send(account, job["address"], video, told)
+    if not job.get("made"):
+        note(step="Getting it ready…")
+        new = video.with_suffix(".new.mp4")
+        moment = for_instagram(video, video.with_suffix(".jpg"), new)
+        new.replace(video)
+        note(made=True, moment=moment, size=video.stat().st_size, step=None)
+    if not job.get("address"):
+        note(address=instagram.begin(account, job["body"], job["moment"] or 0), sent=0)
+    media = ""
+    if instagram.send(account, job["address"], video, told) != "PUBLISHED":
+        note(step="Publishing…")
+        media = instagram.publish(account, job["address"])
+    return instagram.find(account, media, job["body"], job["began"])
+
+
+def upload(pr, where):
+    job, there = pr[where]["job"], None
     try:
         before = job.get("before")
-        if before:  # an earlier upload stopped; if all of it did arrive after all, a second one would be a copy
-            try:
-                video, _ = youtube.arrived(account, before["address"], before["size"])
-            except youtube.Refused as e:
-                if e.lost or e.gone:
-                    raise
-                video = None  # YouTube threw the unfinished upload away
-            if video and video.get("id"):
-                on_youtube(pr, before, video)
+        if before:
+            there = arrived_before(where, before)
+            if there:
+                posted(pr, where, before, there)
                 drop_parcel(job["video"])
-                raise Problem("The earlier upload did reach YouTube, so the app did not send the video again. You find it below.")
+                raise Problem("The earlier upload did reach %s, so the app did not send the video again. You find it above." % PLACE_NAMES[where])
             with lock:
                 job["before"] = None
             drop_parcel(before["video"])
-        if not job.get("address"):
-            address = youtube.begin_upload(account, job["body"], job["size"])
-            with lock:
-                job["address"] = address
-                save_state()
-        video = youtube.send(account, job["address"], PARCELS / job["video"], lambda n: job.update(sent=n))
-        on_youtube(pr, job, video)
+        posted(pr, where, job, deliver(where, job))
         with lock:
-            pr["youtube"]["job"] = None
+            pr[where]["job"] = None
             save_state()
     except Exception as e:
+        if not isinstance(e, (Problem, youtube.Refused)):
+            traceback.print_exc()
         with lock:
-            job.update(status="failed", error=str(e) or type(e).__name__)
-            if isinstance(e, Problem):
-                pr["youtube"]["job"] = {"status": "failed", "error": str(e), "file": None, "body": None}
+            job.update(status="failed", error=str(e) or type(e).__name__, step=None)
+            if there:
+                pr[where]["job"] = {"status": "failed", "error": str(e), "file": None, "body": None}
             elif isinstance(e, youtube.Refused) and e.code in (404, 410):
                 job["address"] = None  # the unfinished upload is gone, so the next try starts anew
             save_state()
         return
-    look_at_youtube(pr)
+    if where == "youtube":
+        look_at_youtube(pr)
 
 
 def look_at_youtube(pr):
@@ -1840,7 +1913,7 @@ def look_at_youtube(pr):
             looking[x["id"]] = time.time() + (3600 if x.get("cover") == "waiting" else 0)  # one worker for each cover
         try:
             for wait in [2, 5, 10, 20] + [30] * 60:
-                now = youtube.look(account, x["id"])
+                now = youtube.look(accounts["youtube"], x["id"])
                 with lock:
                     if now is None and time.time() - x["at"] > 600:
                         x["gone"] = True
@@ -1867,7 +1940,7 @@ def look_at_youtube(pr):
 def send_cover(x):
     picture = PARCELS / x["picture"]
     try:
-        youtube.set_cover(account, x["id"], picture.read_bytes())
+        youtube.set_cover(accounts["youtube"], x["id"], picture.read_bytes())
         result = "sent"
     except youtube.Refused as e:
         if e.lost or e.gone:
@@ -1882,9 +1955,10 @@ def send_cover(x):
 
 
 def after_restart(pr):
-    job = pr.get("youtube", {}).get("job")
-    if job and job["status"] == "working":
-        job.update(status="failed", error="The app was closed during the upload. Press “Post to YouTube” again, and it goes on where it stopped.")
+    for where in accounts:
+        job = pr.get(where, {}).get("job")
+        if job and job["status"] == "working":
+            job.update(status="failed", step=None, error="The app was closed during the upload. Press the button again, and it goes on where it stopped.")
 
 
 # ---------- the video services ----------
@@ -3128,18 +3202,22 @@ class Handler(BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if not self.allowed():
             return self.reply(403, {"error": "Not allowed."})
-        if path == "/youtube":  # the button that opens Google's page for signing in
+        if path in ("/youtube", "/instagram"):  # the buttons that open the page of Google or Facebook for signing in
             try:
-                where = account.begin("http://127.0.0.1:%d" % PORT)
+                where = accounts["youtube"].begin("http://127.0.0.1:%d" % PORT) if path == "/youtube" else accounts["instagram"].begin(PORT)
             except youtube.Refused as e:
                 return self.message(str(e))
             return self.reply(302, b"", "text/plain", [("Location", where)])
-        if path == "/" and "state=" in query and ("code=" in query or "error=" in query):  # Google sends the person back
+        if path == "/" and "state=" in query and ("code=" in query or "error=" in query):  # they send the person back
+            answer = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
+            where = "instagram" if answer.get("state", "").startswith("ig-") else "youtube"
             try:
-                account.finish({k: v[0] for k, v in urllib.parse.parse_qs(query).items()})
+                several = (accounts[where].finish(answer) or 1) > 1
             except youtube.Refused as e:
                 return self.message(str(e))
-            return self.message("YouTube is connected to the channel “%s”. You can close this tab and go back to One Minute." % account.shown()["channel"])
+            return self.message("%s is connected: “%s”. You can close this tab and go back to One Minute.%s" % (
+                PLACE_NAMES[where], accounts[where].shown()["channel"],
+                " If you wanted another account, connect again and choose only its Page." if several else ""))
         if path == "/":
             return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/state":
@@ -3325,17 +3403,17 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/key":
                 note = change_key(str(body.get("service")), str(body.get("key") or "").strip(), bool(body.get("remove")))
                 return self.reply(200, dict(view(pr), note=note))
-            elif path == "/api/youtube":
-                what = body.get("do")
+            elif path in ("/api/youtube", "/api/instagram"):
+                where, what = path[5:], body.get("do")
                 if what == "client":
-                    account.save_client(str(body.get("client") or "").strip(), str(body.get("secret") or "").strip())
+                    accounts[where].save_client(str(body.get("client") or "").strip(), str(body.get("secret") or "").strip())
                 elif what == "disconnect":
-                    account.disconnect()
+                    accounts[where].disconnect()
                 elif what == "forget":
-                    account.forget()
+                    accounts[where].forget()
                 elif what == "post":
-                    post_to_youtube(pr, body)
-                elif what == "look":
+                    start_post(pr, where, body)
+                elif what == "look" and where == "youtube":
                     pool.submit(look_at_youtube, pr)
                 else:
                     raise Problem("Unknown step.")
