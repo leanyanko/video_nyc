@@ -197,6 +197,9 @@ def find_project(pid):
     raise Problem("The app was updated or this video is gone. Reload the page.")
 
 
+PLACES_TO_PUBLISH = ("instagram", "youtube")
+
+
 def new_project(source=None, copy=True, series=None):
     """An empty video, one that copies another, or (copy=False) the next video of the same series:
     without scenes, but with the main character, the look and the shape of the video it comes after."""
@@ -1455,7 +1458,7 @@ def view(pr):
             assets[key]["outdated"] = bool(a.get("file")) and not a.get("own") and signature(pr, key) not in (a.get("made_from"), a.get("accepted"))
             assets[key]["versions"] = versions(pr, key)
             assets[key]["expires"], assets[key]["again"] = a.get("expires"), bool(a.get("draft_id"))
-        projects = [{"id": x["id"], "title": x["project"]["title"], "series": x["series"], "film": bool(x["assets"].get("film", {}).get("file")), "done": bool(finished(x)),
+        projects = [{"id": x["id"], "title": x["project"]["title"], "series": x["series"], "film": bool(x["assets"].get("film", {}).get("file")), "done": bool(finished(x)), "published": x.get("published", []),
                      "busy": any(a.get("status") == "working" for a in x["assets"].values())} for x in state["projects"]]
         done = finished(pr)
         if done:
@@ -2784,6 +2787,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/projects":
                 with lock:
                     pr = new_project(pr, bool(body.get("copy")))
+                    save_state()
+            elif path == "/api/published":  # a mark that the person sets by hand; the app doesn't publish anything
+                if body.get("where") not in PLACES_TO_PUBLISH:
+                    raise Problem("Choose Instagram or YouTube.")
+                with lock:
+                    marks = set(pr.get("published", [])) - {body["where"]} | ({body["where"]} if body.get("on") else set())
+                    pr["published"] = sorted(marks)
                     save_state()
             elif path == "/api/series":
                 title = str(body.get("title") or "").strip()[:80]

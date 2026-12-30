@@ -24,8 +24,10 @@ button:disabled{opacity:.45;cursor:default}
 .side{grid-column:1;grid-row:1/3;position:sticky;top:0;align-self:start;height:100vh;display:flex;flex-direction:column;gap:12px;padding:20px 16px;border-right:1px solid var(--line)}
 .side label{margin:0}#openList{display:none}.sideIn{display:flex;flex-direction:column;gap:12px;min-height:0;flex:1}
 #videos{overflow-y:auto;min-height:80px;flex:0 1 auto;margin:0 -6px;padding:3px 6px}
-.side a{display:block;padding:8px 10px;margin-bottom:2px;border-radius:6px;color:var(--ink);text-decoration:none;border-left:3px solid transparent;line-height:1.35;overflow-wrap:anywhere}
-.side a:hover{background:var(--panel)}.side a[aria-current]{background:var(--panel);border-left-color:var(--taxi);font-weight:600}
+.ep{margin-bottom:4px;border-radius:6px;border-left:3px solid transparent}.ep:hover,.ep.now{background:var(--panel)}.ep.now{border-left-color:var(--taxi)}
+.side a{display:block;padding:8px 10px 2px;border-radius:6px;color:var(--ink);text-decoration:none;line-height:1.35;overflow-wrap:anywhere}.side a[aria-current]{font-weight:600}
+.marks{display:flex;gap:4px 14px;flex-wrap:wrap;padding:0 10px 6px}.marks label{font-size:13px;padding:3px 0;cursor:pointer;white-space:nowrap}.marks input{vertical-align:-1px;accent-color:var(--go)}
+#listErr{margin:0}#listErr:empty{display:none}#noVideos{margin:0}
 .side a small{display:block;font-weight:400;color:var(--soft)}.sideEnd{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px}.sideEnd button{text-align:left}
 .setup{display:grid;grid-template-columns:3fr 2fr;gap:20px;margin-bottom:32px;align-items:start}
 .block{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px}.block h2{margin-bottom:10px}
@@ -95,7 +97,8 @@ dialog::backdrop{background:#0008}
   <button id="openList" aria-expanded="false" aria-controls="sideIn"></button>
   <div class="sideIn" id="sideIn">
     <label>Series<select id="seriesPick"></select></label>
-    <div id="videos"></div>
+    <label>Show<select id="showOnly"></select></label>
+    <div id="videos"></div><p class="note" id="noVideos" hidden>Nothing here. Choose “All episodes” to see the others.</p><p class="err" id="listErr" role="alert"></p>
     <div class="sideEnd"><button id="newVideo">+ New video</button><button id="nextVideo" title="A new video that goes on from the last picture of this one">Next episode from the last picture</button><button id="copyVideo">Copy this one</button><button id="newSeries">+ New series</button></div>
   </div>
 </nav>
@@ -473,24 +476,50 @@ function buildScenes() {
   if (back) { back.focus({preventScroll: true}); if (from != null) back.setSelectionRange(from, to); }
 }
 
+// Which episodes the list shows. An episode that was just ticked stays until the filter changes or another episode is opened, so a slip can be undone.
+const PLACES = {instagram: 'Instagram', youtube: 'YouTube'};
+const SHOW = {all: ['All episodes', () => true], none: ['Unpublished', on => !on.length],
+  instagram: ['Not on Instagram', on => !on.includes('instagram')], youtube: ['Not on YouTube', on => !on.includes('youtube')], missing: ['Missing on one or both', on => on.length < 2]};
+let ticked = new Set();
+const showing = () => SHOW[localStorage.showOnly] ? localStorage.showOnly : 'all';
+async function publish(id, where, on) {
+  const mark = v => { v.published = v.published.filter(x => x !== where).concat(on ? where : []); };
+  ticked.add(id);
+  $('listErr').textContent = '';
+  S.projects.filter(v => v.id === id).forEach(mark);
+  paintList(S.project.title);
+  try { take(await post('/api/published', {where, on}, id)); }
+  catch (e) { on = !on; S.projects.filter(v => v.id === id).forEach(mark); paintList(S.project.title); $('listErr').textContent = e.message; }
+}
 // The episodes of the series, on the left. It is drawn again only when something in it changed, so it keeps its place while you scroll it.
 function paintList(title) {
-  const list = S.projects.filter(v => v.series === S.series).map(v => ({id: v.id, title: (v.id === S.id ? title : v.title) || 'Untitled', note: v.busy ? 'working…' : v.film ? 'joined' : ''}));
+  const other = $('videos').dataset.open !== S.id;
+  if (other) { ticked = new Set(); $('listErr').textContent = ''; }
+  const all = S.projects.filter(v => v.series === S.series), only = showing();
+  const list = all.filter(v => SHOW[only][1](v.published) || ticked.has(v.id)).map(v => ({id: v.id, on: v.published, title: (v.id === S.id ? title : v.title) || 'Untitled', note: v.busy ? 'working…' : v.film ? 'joined' : ''}));
   $('openList').textContent = '▾ Episodes: ' + (title || 'Untitled');
-  const now = JSON.stringify([S.id, list]), other = $('videos').dataset.open !== S.id;
+  const counts = Object.entries(SHOW).map(([k, [name, test]]) => [k, `${name} (${all.filter(v => test(v.published)).length})`]);
+  const now = JSON.stringify([S.id, list, counts, only]);
   if ($('videos').dataset.now === now) return;
   $('videos').dataset.now = now;
   $('videos').dataset.open = S.id;
-  const at = $('videos').scrollTop, held = $('videos').contains(document.activeElement);
+  const at = $('videos').scrollTop, held = $('videos').contains(document.activeElement) && (document.activeElement.dataset.mark || 'link');
+  $('showOnly').replaceChildren(...counts.map(([k, text]) => el('option', {value: k, textContent: text, selected: k === only})));
+  $('noVideos').hidden = list.length > 0;
   $('videos').replaceChildren(...list.map(v => {
     const a = el('a', {href: '#' + v.id, textContent: v.title});
     if (v.id === S.id) a.setAttribute('aria-current', 'page');
     if (v.note) a.append(el('small', {textContent: v.note}));
-    return a;
+    return el('div', {className: 'ep' + (v.id === S.id ? ' now' : '')}, a, el('div', {className: 'marks'}, ...Object.entries(PLACES).map(([k, name]) => {
+      const box = el('input', {type: 'checkbox', checked: v.on.includes(k), onchange: e => publish(v.id, k, e.target.checked)});
+      box.dataset.mark = v.id + k;
+      box.setAttribute('aria-label', `“${v.title}” is published on ${name}`);
+      return el('label', {title: `Tick when it is published on ${name}`}, box, name);
+    })));
   }));
   $('videos').scrollTop = at;
   const mine = $('videos').querySelector('[aria-current]');
-  if (held) mine?.focus({preventScroll: true});
+  if (held) (held === 'link' ? mine : $('videos').querySelector(`[data-mark="${held}"]`))?.focus({preventScroll: true});
   if (other && mine) { // only the list moves, never the page
     const box = $('videos').getBoundingClientRect(), m = mine.getBoundingClientRect();
     if (m.top < box.top || m.bottom > box.bottom) $('videos').scrollTop += m.top - box.top - box.height / 3;
@@ -1350,6 +1379,7 @@ $('heroBlock').onsubmit = async e => {
 };
 $('length').onchange = e => { S.project.length = +e.target.value; later(); };
 $('openList').onclick = () => showList(!$('side').classList.contains('open'));
+$('showOnly').onchange = e => { localStorage.showOnly = e.target.value; ticked = new Set(); paintList(S.project.title); };
 $('newVideo').onclick = () => create(false);
 $('copyVideo').onclick = () => create(true);
 addEventListener('hashchange', () => {
