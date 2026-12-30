@@ -95,8 +95,9 @@ keeps the main character, the look and the shape of the one you have open. "Some
   part, because two pictures of one person in one take get mixed up. If you choose the parts yourself, it asks you to do that.
 - **Recap.** "Begin with a recap" under "Start from the last picture of" plays the last seconds of the previous video first, for free. The picture
   for the model still goes to the first scene that is filmed.
-- **One room, one take.** Scenes in the same room are filmed in one go, also when a flashback in other clothes comes between them. The
-  flashback is filmed apart, and the app cuts it in at the right place.
+- **One room, one take.** Scenes in the same room are filmed in one go, also when a flashback comes between them. A scene with "flashback"
+  in its title, or one that you press "Film it on its own" for, is filmed apart, and the app cuts it in at the right place. The button
+  under the scene takes it back into the take of the others.
 - **Flashbacks and other cuts.** "Put the film together" shows the pieces of the film in order, and everything that was filmed for the
   video, older takes too. Stop the film at a moment and press "Put a clip in here". The talk can go on while the clip is seen, or the film
   waits and the clip plays with its own sound. Pieces can be moved, shortened, divided and taken out. All of it is free and can be undone,

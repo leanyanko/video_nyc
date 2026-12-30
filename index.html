@@ -469,7 +469,7 @@ function buildScenes() {
         el('div', {className: 'row'},
           el('button', {textContent: 'Move up', disabled: !i, onclick: () => move(-1)}),
           el('button', {textContent: 'Move down', disabled: i === all.length - 1, onclick: () => move(1)}),
-          ...(S.apart.includes(s.id) ? [el('button', {textContent: 'Film it together with the other scenes', onclick: async () => { if (timer) save(); await saving; try { open(await post('/api/together', {scene: s.id})); } catch (e) { show(e); } }})] : []),
+          ...(all.length > 1 ? [el('button', {textContent: S.apart.includes(s.id) ? 'Film it together with the other scenes' : 'Film it on its own', title: S.apart.includes(s.id) ? '' : 'For a flashback or another place. The scenes around it stay one take, and this one is cut in.', onclick: async () => { const alone = !S.apart.includes(s.id); if (timer) save(); await saving; try { open(await post('/api/together', {scene: s.id, alone})); } catch (e) { show(e); } }})] : []),
           el('button', {textContent: 'Remove', onclick: () => { all.splice(i, 1); buildScenes(); later(); }})))];
     })))));
   const back = spot && document.querySelector(`[data-field="${spot}"]`);

@@ -381,13 +381,21 @@ def roots(pr):
     return out
 
 
+def is_flashback(scene):
+    """The title says so. A flashback is another time and place, so it never shares a take with the scenes around it."""
+    return bool(re.search(r"\b(flash-?\s?backs?|memory|memories)\b", scene["title"], re.I)) and not re.search(r"\b(back (at|to|on|in|from)|after)\b", scene["title"], re.I)
+
+
 def group_rooms(pr):
     """What happens in one room is one take, also when a flashback in other clothes is shown in between. So a scene goes to an earlier
     group if somebody would have to change clothes for the scene before it, but not for that group. Nothing moves once a part is filmed."""
     if pr["project"]["split"] != "auto" or any(k.startswith("draft:") and (a.get("file") or a.get("status") == "working") for k, a in pr["assets"].items()):
         return
-    linked, groups, out = cast(pr), [], {}
+    linked, groups, out, chosen = cast(pr), [], {}, pr.get("alone", {})
+    aside = pr["apart"] = [s["id"] for s in pr["project"]["scenes"] if chosen.get(s["id"], is_flashback(s))]
     for s in pr["project"]["scenes"]:
+        if s["id"] in aside:  # another room, filmed on its own and shown in between
+            continue
         here = linked[s["id"]]
         now, last = {who: look(pr, who, s) for who in here["present"]}, groups[-1] if groups else None
 
@@ -1251,6 +1259,8 @@ def take_prompt(pr, t):
     for n, s in enumerate(t["scenes"], 1):
         place = linked[s["id"]]["place"]
         where = ", in %s (%s)" % (items[place]["name"] or "the place", pictures[place]) if place in pictures else ""
+        if n > 1 and not place and pr.get("grouped") and s["id"] in roots(pr):
+            where = ", in the same room as Shot 1"
         where += "".join(", with %s (%s)" % (items[k]["name"] or "the thing", pictures[k]) for k in linked[s["id"]]["things"] if k in pictures)
         extra, switched = "", s.get("people", {})
         for who in everybody:
@@ -2847,9 +2857,12 @@ class Handler(BaseHTTPRequestHandler):
                     change_edit(pr, body["edit"])
                     save_state()
                     join_again(pr)
-            elif path == "/api/together":  # a scene that was filmed on its own for a flashback goes back to the scenes around it
+            elif path == "/api/together":  # a scene is filmed on its own ("alone"), or goes back to the scenes around it
                 with lock:
-                    pr["apart"] = [x for x in pr.get("apart", []) if x != body.get("scene")]
+                    if body.get("scene") not in [s["id"] for s in pr["project"]["scenes"]]:
+                        raise Problem("This scene is not there any more.")
+                    pr.setdefault("alone", {})[body["scene"]] = bool(body.get("alone"))
+                    pr["apart"] = [x for x in pr.get("apart", []) if x != body["scene"]] + ([body["scene"]] if body.get("alone") else [])
                     settle(pr)
                     pr["rev"] += 1
                     save_state()
