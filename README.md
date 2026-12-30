@@ -75,7 +75,8 @@ the video by the app in step 3.
 
 ## Series
 
-A series holds videos that share people, places and things. Every video belongs to one, and "+ New series" starts another. A new video
+A series holds videos that share people, places and things. Every video belongs to one, and "+ New series" starts another.
+The list on the left shows the videos of the open series; press one to open it. In a narrow window the list is behind the "Episodes" button. A new video
 keeps the main character, the look and the shape of the one you have open. "Someone from this series" makes any of its people the main character.
 
 - **People.** They are used in every scene that names them. When a scenario brings somebody new, the app asks whether they will appear
