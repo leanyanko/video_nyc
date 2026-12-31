@@ -157,10 +157,13 @@ They are on the page "Subtitles and post" when a video is finished (filmed in on
   posts, so everyone sees it at once. Instagram takes a cover picture only from a public web address, so the app adds your cover as the last
   tenth of a second of the reel and tells Instagram to use that moment.
 
-  Your Instagram has to be a creator or business account linked to a Facebook Page. Set it up once in "API settings":
+  Your Instagram has to be a creator or business account. Set it up once in "API settings":
   1. In https://developers.facebook.com/apps/ create an app with the use case "Manage messaging & content on Instagram".
   2. In that use case open "API setup with Facebook login" and press "Add all required permissions".
   3. Paste the app ID and secret ("App settings", "Basic") into the app, press "Connect Instagram", and choose your Page and Instagram account.
+
+  The app takes the account that is linked to your Page. If none is, it takes the one you ticked, or one in your business portfolio. You can also
+  paste a token made at Meta under "API setup with Unified login", which needs no Page.
 
 The letters are Montserrat, under the SIL Open Font License (OFL.txt).
 

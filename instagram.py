@@ -1,7 +1,7 @@
 """Everything that talks to Instagram: signing in through Facebook, and publishing a video as a reel.
 
 Instagram takes a file from this computer only for a professional account (creator or business) that is linked to a
-Facebook Page, and only from an app that the person made at Meta. Signing in happens on Facebook's page. What Facebook
+Facebook Page or belongs to a business portfolio, and only from an app that the person made at Meta. Signing in happens on Facebook's page. What Facebook
 hands out is kept in data/key-instagram, next to the other keys, and is never shown on the page or put in a message.
 """
 
@@ -56,8 +56,35 @@ def ask(url, headers=None, body=None, timeout=60, **fields):
     return answer if isinstance(answer, dict) else {}
 
 
+def without_page(token, who):
+    """The Instagram accounts ({"id", "username"}) that a token opens by itself, wherever Meta lists them."""
+    headers, numbers = {"Authorization": "Bearer " + token}, []
+
+    def look(path, take, headers=headers, **fields):
+        try:
+            numbers.extend(str(x) for x in take(ask(GRAPH + path, headers, **fields)))
+        except (Refused, AttributeError, KeyError, TypeError):
+            pass  # not every kind of token may ask everywhere
+
+    look("me/assigned_instagram_accounts", lambda r: [x["id"] for x in r.get("data", [])], limit=100)
+    if who.get("client_secret"):
+        look("debug_token", lambda r: [n for x in r["data"].get("granular_scopes", []) if x.get("scope") in SCOPES[:2] for n in x.get("target_ids") or []],
+             {"Authorization": "Bearer %s|%s" % (who["client_id"], who["client_secret"])}, input_token=token)
+    look("me/businesses", lambda r: [x["id"] for b in r.get("data", []) for x in (b.get("owned_instagram_accounts") or {}).get("data", [])],
+         fields="owned_instagram_accounts{id}", limit=50)
+    found = []
+    for n in dict.fromkeys(numbers):
+        try:
+            ig = ask(GRAPH + n, headers, fields="id,username")
+        except Refused:
+            continue
+        if ig.get("id") and ig.get("username") and ig["id"] not in [x["id"] for x in found]:
+            found.append(ig)
+    return found
+
+
 class Account:
-    """The saved sign-in: {"client", "secret", "token" of the Page, "id" of the Instagram account, "channel" = its name}."""
+    """The saved sign-in: {"client", "secret", "token" of the Page or account, "id" of the Instagram account, "channel" = its name}."""
 
     def __init__(self, read, write):
         self.read_file, self.write_file = read, write
@@ -115,15 +142,38 @@ class Account:
             if not set(SCOPES[:3]) <= given:
                 raise Refused("Facebook did not give all permissions the app needs. In your Meta app, press “Add all required permissions”, then connect again and allow everything.")
             pages = ask(GRAPH + "me/accounts", headers, fields="name,access_token,instagram_business_account{id,username}", limit=100).get("data", [])
-            if not pages:
-                raise Refused("Facebook showed no Page. Connect again, and choose the Page that is linked to your Instagram.")
-            found = [p for p in pages if p.get("instagram_business_account") and p.get("access_token")]
+            found = [(p["access_token"], p["instagram_business_account"]) for p in pages if p.get("instagram_business_account") and p.get("access_token")]
+            # Without a link to a Page, the account can still be among those the person ticked, or in their business portfolio.
+            found = found or [(token, ig) for ig in without_page(token, who)]
             if not found:
-                raise Refused("The Page “%s” has no Instagram account linked to it. Instagram also has to be a creator or business account. "
-                              "Link them in the settings of the Page, then connect again." % pages[0].get("name", ""))
-            page, ig = found[0], found[0]["instagram_business_account"]
-            self.write({"client": a["client"], "secret": a["secret"], "token": page["access_token"], "id": str(ig["id"]), "channel": "@" + str(ig.get("username") or "")})
+                try:  # so that Facebook asks for everything afresh next time, instead of repeating what was ticked now
+                    ask(GRAPH + "me/permissions?method=delete", headers, True)
+                except Refused:
+                    pass
+                raise Refused(("Facebook let the app see the Page “%s”, but no Instagram account. " % pages[0].get("name", "") if pages else "Facebook showed the app no Page and no Instagram account. ")
+                              + "Either the account was not ticked in Facebook's window, or it is not linked to the Page itself: a link to your own Facebook profile does not count. "
+                                "Open facebook.com, switch to the Page, and look in “Settings”, “Linked accounts”, “Instagram”. Then connect again and tick both.")
+            self.keep(a, *found[0])
             return len(found)
+
+    def keep(self, a, token, ig):
+        self.write(dict({k: a[k] for k in ("client", "secret") if k in a}, token=token, id=str(ig["id"]), channel="@" + str(ig.get("username") or "")))
+
+    def use_token(self, token):
+        """A token made on Meta's own page (“Generate token”), which needs no Page and no sign-in from here."""
+        if token.startswith("IG"):
+            raise Refused("This token is from “API setup with Instagram login”, which can't send files from a computer. Make one under “API setup with Unified login”.")
+        if not re.fullmatch(r"[A-Za-z0-9_|-]{40,1000}", token):
+            raise Refused("This does not look like an access token. It is one long line of letters and digits that starts with EAA.")
+        with self.lock:
+            a = self.read()
+            given = {x.get("permission") for x in ask(GRAPH + "me/permissions", {"Authorization": "Bearer " + token}).get("data", []) if x.get("status") == "granted"}
+            if not set(SCOPES[:2]) <= given:
+                raise Refused("This token is not allowed to publish. Add instagram_basic and instagram_content_publish to the configuration at Meta, then make a new token.")
+            found = without_page(token, {"client_id": a.get("client", ""), "client_secret": a.get("secret", "")})
+            if not found:
+                raise Refused("This token opens no Instagram account. Make a new one, and tick your Instagram account while you do.")
+            self.keep(a, token, found[0])
 
     def disconnect(self):
         with self.lock:
@@ -142,7 +192,7 @@ class Account:
         except Refused as e:
             if e.gone:
                 with self.lock:
-                    self.write(dict({k: a[k] for k in ("client", "secret", "channel")}, again=True))
+                    self.write(dict({k: a[k] for k in ("client", "secret", "channel") if k in a}, again=True))
             raise
 
 

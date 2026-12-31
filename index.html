@@ -1516,11 +1516,12 @@ const POSTS = {
     link('https://console.cloud.google.com/auth/overview/personal', 'Open the sign-in page for personal use') + ' in the same project and create a client. If Google asks for a type, choose “Desktop app”.',
     'Copy the client ID and the client secret into the fields here. Google shows the secret only once.',
     'Press “Connect YouTube”, choose your channel and allow both permissions.']},
-  instagram: {name: 'Instagram', id: 'App ID', secret: 'App secret', about: 'Posts your finished videos as reels when you press the button. Your Instagram has to be a creator or business account that is linked to a Facebook Page. Set it up once:', steps: [
+  instagram: {name: 'Instagram', id: 'App ID', secret: 'App secret', about: 'Posts your finished videos as reels when you press the button. Your Instagram has to be a creator or business account. Set it up once:', steps: [
     link('https://developers.facebook.com/apps/', 'Open your apps at Meta') + ' with the Facebook account that owns the Page. Create an app and choose “Manage messaging & content on Instagram”.',
     'Customize that use case, open “API setup with Facebook login” and press “Add all required permissions”.',
     'In “App settings”, “Basic”, copy the app ID and the app secret into the fields here.',
-    'Press “Connect Instagram”, choose your Page and your Instagram account, and allow everything. If Facebook says that the address is not allowed, add <b>http://localhost:' + (location.port || 80) + '/</b> to “Valid OAuth redirect URIs” in the settings of Facebook Login.']},
+    'On ' + link('https://www.facebook.com/', 'facebook.com') + ', switch to your Page. In “Settings”, “Linked accounts”, connect Instagram.',
+    'Press “Connect Instagram”, tick your Page and your Instagram account, and allow everything. If Facebook says that the address is not allowed, add <b>http://localhost:' + (location.port || 80) + '/</b> to “Valid OAuth redirect URIs” in the settings of Facebook Login.']},
 };
 for (const [k, p] of Object.entries(POSTS)) {
   const of = id => k + id;
@@ -1533,6 +1534,8 @@ for (const [k, p] of Object.entries(POSTS)) {
     <ol class="note" id="${of('Steps')}">${p.steps.map(t => `<li>${t}</li>`).join('')}</ol>
     <div class="keyRow" id="${of('Keys')}"><input id="${of('Client')}" aria-label="${p.name}: ${p.id}" autocomplete="off"><input id="${of('Secret')}" type="password" aria-label="${p.name}: ${p.secret}" autocomplete="off"><button type="button" id="${of('Save')}">Save</button></div>
     <div class="keyRow"><a class="button main" id="${of('Connect')}" href="/${k}" target="_blank">Connect ${p.name}</a><button type="button" id="${of('Off')}">Disconnect</button><button type="button" id="${of('Forget')}">Remove both</button></div>
+    ${k === 'instagram' ? `<div id="instagramOther"><p class="note">Or without a Page: paste a token made at Meta under “API setup with Unified login”, “Generate token”.</p>
+    <div class="keyRow"><input id="instagramToken" type="password" aria-label="Instagram: access token" placeholder="Access token" autocomplete="off"><button type="button" id="instagramUse">Use this token</button></div></div>` : ''}
     <p class="err" id="${of('SetupErr')}" role="alert"></p></div>`);
   Object.assign(p, {open: null, file: '', asked: false, said: ''});
   $(of('File')).onchange = () => { p.file = $(of('File')).value; paint(); };
@@ -1544,6 +1547,7 @@ for (const [k, p] of Object.entries(POSTS)) {
     catch (e) { $(of('SetupErr')).textContent = e.message; }
   };
   $(of('Save')).onclick = () => send({do: 'client', client: $(of('Client')).value, secret: $(of('Secret')).value});
+  if (k === 'instagram') $('instagramUse').onclick = async () => { await send({do: 'token', token: $('instagramToken').value}); if (S.posting.instagram.connected) $('instagramToken').value = ''; };
   $(of('Off')).onclick = () => send({do: 'disconnect'});
   $(of('Forget')).onclick = () => send({do: 'forget'});
   $(of('Client')).onkeydown = $(of('Secret')).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $(of('Save')).click(); } };
@@ -1633,6 +1637,7 @@ function paintSetups() {
     e('Forget').hidden = y.connected || !y.client;
     e('Connect').hidden = y.connected || !y.client;
     e('Off').hidden = !y.connected;
+    if (k === 'instagram') e('Other').hidden = y.connected;
     e('Client').placeholder = p.id + (y.client ? ' is saved' : '');
     e('Secret').placeholder = p.secret + (y.client ? ' is saved' : '');
   }

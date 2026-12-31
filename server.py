@@ -3436,6 +3436,8 @@ class Handler(BaseHTTPRequestHandler):
                 where, what = path[5:], body.get("do")
                 if what == "client":
                     accounts[where].save_client(str(body.get("client") or "").strip(), str(body.get("secret") or "").strip())
+                elif what == "token" and where == "instagram":
+                    accounts[where].use_token("".join(str(body.get("token") or "").split()))
                 elif what == "disconnect":
                     accounts[where].disconnect()
                 elif what == "forget":
