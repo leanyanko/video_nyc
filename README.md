@@ -54,9 +54,18 @@ scenes, places and outfits stay as they are. All but Kling need a key from fal.a
 | Model | Longest take | Size | Price per second |
 |---|---|---|---|
 | Kling 4.5 Preview | 45 s | 480p draft, then 1080p | $0.066, then $0.246 |
-| MiniMax H3 | 15 s | 768p | $0.06, and $0.08 for each picture after the fifth |
+| HappyWan | 45 s | 720p | $0.10 (half until January 13, 2027, says fal.ai) |
+| MiniMax H3, open | 15 s | 768p | $0.06, and $0.08 for each picture after the fifth |
+| LTX-2.5, open | 20 s | 720p | $0.09, and $0.063 for the first picture of a take |
 | Wan 3.0 | 30 s | 720p | $0.10 |
 | Seedance 2.5 | 30 s | 480p | about $0.22 |
+
+"Open" means that anybody can download the model, under the license of its maker. LTX-2.5 takes no pictures of people and places. The app first
+makes the picture that a take begins with, from your pictures, and LTX-2.5 films on from there. Faces that come later can differ.
+
+**One scene with another model.** Open a scene and choose "Who films this scene". If the scene shares a take with others, "Film only this scene"
+films it once more by itself. The model gets a picture of the scene from the take, so that the room stays the same, and the film shows the new
+version. The take is not changed, and you can go back to it under the timeline. If the scene is a take by itself, the model you choose films it.
 
 A model with shorter takes films a video in more parts. What each model filmed is kept and comes back when you choose that model again.
 "Compare takes" plays two of them side by side. Orders above $5 are confirmed first. A scene can't be longer than the longest take.
