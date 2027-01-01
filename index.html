@@ -86,7 +86,7 @@ dialog::backdrop{background:#0008}
 .seg video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 25%;pointer-events:none}.seg.has{color:#fff;background:#222}.seg.has::after{content:"";position:absolute;inset:0;background:linear-gradient(#0009,#0000 45%,#0000 65%,#0008)}
 .seg b{position:absolute;z-index:1;left:6px;right:4px;top:5px;font-weight:600;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}.seg i{position:absolute;z-index:1;right:5px;bottom:4px;font-style:normal;font-size:12px}
 .seg .faces{position:absolute;z-index:1;left:5px;bottom:5px;display:flex}.faces img{width:26px;height:26px;border-radius:50%;object-fit:cover;object-position:top;border:2px solid var(--panel);margin-right:-8px}
-.seg em{position:absolute;z-index:1;left:0;right:0;top:56px;font-style:normal;font-size:12px;text-align:center;background:var(--taxi);color:#1c2420}.seg em.bad{background:var(--bad);color:var(--panel)}
+.seg em{position:absolute;z-index:1;left:0;right:0;top:56px;font-style:normal;font-size:12px;text-align:center;background:var(--taxi);color:#1c2420}.seg.todo em{top:42px}.seg em.bad{background:var(--bad);color:var(--panel)}
 .seg{border-bottom-width:10px}.seg[aria-pressed=true]{box-shadow:0 0 0 2px var(--panel),0 0 0 5px var(--ink);z-index:2}.seg.playing{box-shadow:0 0 0 3px var(--taxi);z-index:2}.seg.busy{background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--c) 45%,var(--panel)) 0 10px,color-mix(in srgb,var(--c) 18%,var(--panel)) 10px 20px)}
 .seg .overlay{position:absolute;z-index:1;bottom:0;height:26px;border-top:2px solid var(--taxi);background:#1c2420cc;color:#fff;font-size:11px;padding:5px;white-space:nowrap;overflow:hidden}
 .thread{position:absolute;top:161px;height:6px;border-radius:3px;background:var(--c);opacity:.45}
@@ -438,7 +438,7 @@ function fill(box, keys, empty) {
   box.replaceChildren(src.endsWith('mp4') ? el('video', {src, controls: true, playsInline: true, preload: 'metadata'}) : el('img', {src, alt: ''}));
 }
 
-const shapeOf = () => JSON.stringify([cutsPieces(), S.apart, S.project.split, takes().map(t => t.scenes.map(s => s.id)), S.project.scenes.map(s => s.id)]);
+const shapeOf = () => JSON.stringify([S.why_not, cutsPieces(), S.apart, S.project.split, takes().map(t => t.scenes.map(s => s.id)), S.project.scenes.map(s => s.id)]);
 // Seconds that the lines in quotes take when they are said.
 const wordsNeed = s => Math.round([...s.prompt.matchAll(/["“]([^"“”]+)["”]/g)].reduce((n, m) => n + m[1].trim().split(/\s+/).length, 0) / 3.5);
 // Where a filmed part starts. The model often opens with the reference pictures.
@@ -485,7 +485,8 @@ function buildScenes() {
           el('label', {}, 'Length', bind(len, 'seconds', e => +e.value))),
         ...(all.length > 1 ? [el('div', {className: 'with', role: 'group', ariaLabel: 'Scenes filmed in one take with this one'},
           el('b', {textContent: `Filmed in one take: ${t.seconds} of ${S.longest} s`}), ...all.map(x => {
-            const on = t.scenes.includes(x), why = on ? '' : S.why_not[t.id]?.[x.id] || '', self = x === s;
+            const on = t.scenes.includes(x), no = on ? {} : S.why_not[t.id]?.[x.id] || {}, self = x === s,
+              why = no.why === 'too long' ? `too long, ${t.seconds + x.seconds} s` : no.why ? `${no.who.map(called).join(', ')}: other clothes` : '';
             const b = el('button', {disabled: !!why || (self && t.scenes.length === 1), title: why ? '' : self ? 'Film this scene on its own' : on ? `Film “${x.title}” on its own` : `Film “${x.title}” in this take`, onclick: async () => {
               if (timer) save();
               await saving;
@@ -679,7 +680,7 @@ function paint() {
     $('cn-' + t.id).textContent = cutting ? 'Cutting… the first time can take a few minutes, because the app may have to get its speech model.' : cutError[t.id]
       || (cut.start ? `The first ${+cut.start.toFixed(1)} s are left out. The whole take is kept.` + (cut.start - cut.sound > .05 ? ' Somebody speaks early, so the first picture waits a moment for the words.' : '') : '');
     $('cn-' + t.id).className = cutError[t.id] && !cutting ? 'err' : 'note';
-    const called = k => { const a = S.library.find(x => x.key === (k === 'lead' ? S.lead : k)); return a ? named(a) : 'Main character'; }, changed = S.changes[t.id] || [];
+    const changed = S.changes[t.id] || [];
     const n9 = S.pictures[t.id], left = n9 ? [...n9.missing, ...(n9.angles ? [n9.angles === 1 ? 'one more picture' : `${n9.angles} more pictures`] : [])] : [];
     $('r-' + t.id).textContent = !n9 ? '' : (left.length ? ` No room for: ${left.join(', ')}.` : '')
       + (n9.mixed.length ? ` ${n9.mixed.map(called).join(', ')}: more than one outfit in this take, which the model can mix up. Tick “Start a new part here” where the clothes change.` : '')
@@ -902,6 +903,7 @@ function paintCutting(one) {
 // One block for each scene, in the order viewers see them. Blocks of one color are filmed in one go.
 const COLORS = ['#3f9b6c', '#3b82c4', '#c2557a', '#8b62c9', '#d0672f', '#2f9da3', '#8a8f3c', '#7a5c48'];
 const colorOf = id => { const n = takes().findIndex(t => t.id === id || t.scenes.some(s => 'solo' + s.id === id)); return n < 0 ? '#7d8a82' : COLORS[n % COLORS.length]; };
+const called = k => { const a = S.library.find(x => x.key === (k === 'lead' ? S.lead : k)); return a ? named(a) : 'Main character'; };
 const faceOf = who => { const a = who === 'lead' ? asset('character') : S.library.find(x => x.key === who); return a && a.file && (a.own || a.mode === S.mode) ? a.file : ''; };
 // Once everything is filmed, moving a block changes only the cut, which is free. Before that it changes the script.
 const cutsPieces = () => S.edited || (S.timeline.length > 0 && S.timeline.every(x => x.recap || x.file));

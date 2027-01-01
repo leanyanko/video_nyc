@@ -491,11 +491,15 @@ def keep_groups(pr):
 
 def why_not(pr, t, s):
     """What speaks against filming a scene in this take: "", "too long" or "other clothes"."""
-    linked = cast(pr)
     if sum(x["seconds"] for x in t["scenes"]) + s["seconds"] > longest(pr):
         return "too long"
-    now = {who: look(pr, who, s) for who in linked[s["id"]]["present"]}
-    return "other clothes" if any(who in now and look(pr, who, x) != now[who] for x in t["scenes"] for who in linked[x["id"]]["present"]) else ""
+    return "other clothes" if clash(pr, t, s) else ""
+
+
+def clash(pr, t, s):
+    """Who wears other clothes in this scene than in the take."""
+    linked = cast(pr)
+    return [who for who in linked[s["id"]]["present"] if any(who in linked[x["id"]]["present"] and look(pr, who, x) != look(pr, who, s) for x in t["scenes"])]
 
 
 def film_together(pr, sid, tid):
@@ -529,6 +533,43 @@ def remember_scenes(pr):
     if pr.get("edit") is None:
         pr["edit"] = clean_edit([x for x in timeline(pr) if not x.get("recap")])
     pr["shows"] = {x["id"]: {"file": x["file"], "scenes": spans_of(pr, x)} for x in pr["edit"]}
+
+
+def replan(pr):
+    """Pieces of the film that are not filmed yet follow the takes: each of their scenes is shown in the take it will be filmed in."""
+    rows, shows = pr.get("edit"), pr.get("shows") or {}
+    if rows is None or all(x["file"] for x in rows):
+        return
+    if not any(x["file"] or x.get("over") for x in rows):  # nothing is filmed, so there is nothing to keep
+        pr["edit"] = None
+        pr.pop("shows", None)
+        return
+    where, out, done = scene_pieces(pr), [], set()
+    for x in rows:
+        inside = [] if x["file"] else [sid for sid, _, _ in sorted(spans_of(pr, x), key=lambda y: y[1]) if sid in where and sid not in done]
+        if not inside:
+            if x["file"] or x["take"] in {p["take"]["id"] for p in where.values()}:
+                out.append((x, shows.get(x["id"])))
+            continue
+        new = []
+        for sid in inside:
+            done.add(sid)
+            p, tid = where[sid], where[sid]["take"]["id"]
+            start, end, title = p["from"], p["to"], next(s["title"] for s in pr["project"]["scenes"] if s["id"] == sid)
+            last = new[-1] if new else None
+            if last and last["take"] == tid and abs(last["start"] + last["seconds"] - start) < 0.05:
+                last["seconds"], last["name"] = end - last["start"], last["name"] + ", " + title
+                last["inside"].append([sid, start, end])
+            else:
+                new.append({"id": x["id"] if not new else os.urandom(4).hex(), "file": None, "take": tid, "start": start, "seconds": end - start, "name": title, "inside": [[sid, start, end]]})
+        over, at = x.get("over"), 0
+        for y in new:
+            if over and (at <= over["at"] < at + y["seconds"] or y is new[-1]):
+                y["over"], over = dict(over, at=max(0, over["at"] - at)), None
+            at += y["seconds"]
+            out.append((y, {"file": None, "scenes": y.pop("inside")}))
+    pr["edit"] = clean_edit(x for x, _ in out)
+    pr["shows"] = {x["id"]: kept for x, kept in out if kept}
 
 
 def take_over(pr, tid):
@@ -663,6 +704,7 @@ def settle(pr):
             cuts = best_split(seg, limit)
         starts += [ids[0]] + [ids[c] for c in cuts]
     pr["starts"] = starts
+    replan(pr)
 
 
 def changes(pr):
@@ -1103,6 +1145,7 @@ def change_edit(pr, rows):
     elif any(a.get("file") and a.get("scenes") and a["scenes"] != [s["id"] for s in t["scenes"]] for t in takes(pr) for a in [pr["assets"].get("draft:" + t["id"], {})]) and pr.get("by_hand"):
         raise Problem("Film the scenes that you put together first. Until then the film shows them from the earlier takes.")
     pr["edit"] = rows
+    replan(pr)
 
 
 def place_solo(pr, tid):
@@ -1948,7 +1991,7 @@ def view(pr):
                 "claude": bool(read_key("anthropic")), "posting": posting,
                 "apis": [dict(a, id=n, saved=bool(read_key(n)), video=n in SERVICES) for n, a in APIS.items()],
                 "id": pr["id"], "rev": pr["rev"], "projects": projects, "project": pr["project"], "starts": pr["starts"], "roots": roots(pr), "apart": pr.get("apart", []), "assets": assets,
-                "why_not": {t["id"]: {s["id"]: why_not(pr, t, s) for s in pr["project"]["scenes"] if s not in t["scenes"]} for t in takes(pr)},
+                "why_not": {t["id"]: {s["id"]: {"why": why_not(pr, t, s), "who": clash(pr, t, s)} for s in pr["project"]["scenes"] if s not in t["scenes"]} for t in takes(pr)},
                 "edited": pr.get("edit") is not None, "footage": footage(pr, True),
                 "timeline": [dict(shown_piece(x), raw=x.get("file"), over=shown_piece(x["over"]) if x.get("over") else None, scenes=scenes_in(pr, x)) for x in timeline(pr)], "mode": mode(),
                 "prices": dict(SERVICES[service()]["prices"], draft=MODELS[model_of(pr)]["draft"]), "service": service(),
@@ -3830,6 +3873,10 @@ if __name__ == "__main__":
         save_state()
     if not state.get("animals_told"):  # until then, an animal was described like a person
         keep_filmed(lambda: state.update(animals_told=True))
+        save_state()
+    with lock:  # in earlier versions, scenes that were not filmed yet stayed in the timeline as they were first put together
+        for item in state["projects"]:
+            replan(item)
         save_state()
     add_waiting_videos()
     try:
