@@ -2074,7 +2074,7 @@ def arrived_before(where, before):
         if instagram.state_of(accounts[where], before["address"]).get("status_code") == "PUBLISHED":
             return instagram.find(accounts[where], "", before["body"], before["began"])
     except youtube.Refused as e:
-        if e.lost or e.gone:
+        if e.lost or e.gone or e.blocked:
             raise
     return None  # the unfinished upload was thrown away
 

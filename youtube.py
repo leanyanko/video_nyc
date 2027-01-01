@@ -32,10 +32,10 @@ CATEGORY = "22"  # People & Blogs
 
 class Refused(Exception):
     """Something went wrong; the message is meant for the person. gone = the saved sign-in no longer works,
-    lost = the connection broke, so nobody knows how much arrived."""
-    def __init__(self, text, code=0, gone=False, lost=False):
+    lost = the connection broke, so nobody knows how much arrived, blocked = the platform lets this app do nothing for now."""
+    def __init__(self, text, code=0, gone=False, lost=False, blocked=False):
         super().__init__(text)
-        self.code, self.gone, self.lost = code, gone, lost
+        self.code, self.gone, self.lost, self.blocked = code, gone, lost, blocked
 
 
 def explain(raw, code):

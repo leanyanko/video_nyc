@@ -48,9 +48,16 @@ def ask(url, headers=None, body=None, timeout=60, **fields):
         text = str(problem.get("error_user_msg") or problem.get("message") or "error %d" % e.code)[:300]
         if problem.get("code") == 190:
             raise Refused("Facebook ended the sign-in. Press “Connect Instagram” once more.", e.code, gone=True)
+        numbers = ", ".join("%s %s" % (name, re.sub(r"[^\w-]", "", str(problem[key]))[:40]) for name, key in
+                            (("code", "code"), ("subcode", "error_subcode"), ("trace", "fbtrace_id")) if problem.get(key))
+        numbers = " (Meta's %s)" % numbers if numbers else ""
+        if problem.get("error_subcode") == 5258005 or re.search(r"api access (is )?blocked|cannot call api for app", str(problem.get("message")), re.I):
+            # Meta does this to an app or to the person behind it. The video, the caption and the sign-in have nothing to do with it.
+            raise Refused("Meta has blocked your Meta app or your Facebook account for now, so the app can't post. Your video is fine. Open developers.facebook.com/apps "
+                          "and facebook.com, and look for a notice that asks you to confirm something. Do that first, then post again." + numbers, e.code, blocked=True)
         if problem.get("error_subcode") == 2207042:
             raise Refused("Instagram's limit for posts from apps in one day is used up. Try again tomorrow.", e.code)
-        raise Refused("Instagram answered: " + text, e.code, lost=e.code >= 500 or bool(problem.get("is_transient")))
+        raise Refused("Instagram answered: " + text + numbers, e.code, lost=e.code >= 500 or bool(problem.get("is_transient")))
     except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
         raise Refused("The connection to Instagram broke: %s" % (getattr(e, "reason", None) or type(e).__name__), lost=True)
     return answer if isinstance(answer, dict) else {}

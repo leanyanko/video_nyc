@@ -1655,7 +1655,9 @@ function paintPlace(k) {
   e('Post').className = again && y.connected ? '' : 'main';
   e('File').disabled = busy;
   if (k === 'youtube') $('youtubePrivacy').disabled = busy;
-  e('Err').textContent = busy ? '' : p.said || (job?.status === 'failed' ? job.error : '');
+  const wrong = busy ? '' : p.said || (job?.status === 'failed' ? job.error : '') || '';
+  if (e('Err').textContent !== wrong) e('Err').replaceChildren(...wrong.split(/(developers\.facebook\.com\/apps|\bfacebook\.com)/).map((x, i) =>
+    i % 2 ? el('a', {href: `https://${x.startsWith('f') ? 'www.' : ''}${x}`, target: '_blank', rel: 'noopener', textContent: x}) : x));
   const now = JSON.stringify(y.posts);
   if (e('Posts').dataset.now !== now) {
     e('Posts').dataset.now = now;
