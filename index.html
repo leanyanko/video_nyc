@@ -87,7 +87,7 @@ dialog::backdrop{background:#0008}
 .seg b{position:absolute;z-index:1;left:6px;right:4px;top:5px;font-weight:600;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}.seg i{position:absolute;z-index:1;right:5px;bottom:4px;font-style:normal;font-size:12px}
 .seg .faces{position:absolute;z-index:1;left:5px;bottom:5px;display:flex}.faces img{width:26px;height:26px;border-radius:50%;object-fit:cover;object-position:top;border:2px solid var(--panel);margin-right:-8px}
 .seg em{position:absolute;z-index:1;left:0;right:0;top:56px;font-style:normal;font-size:12px;text-align:center;background:var(--taxi);color:#1c2420}.seg em.bad{background:var(--bad);color:var(--panel)}
-.seg[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink);z-index:2}.seg.playing{box-shadow:0 0 0 3px var(--taxi);z-index:2}.seg.busy{background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--c) 45%,var(--panel)) 0 10px,color-mix(in srgb,var(--c) 18%,var(--panel)) 10px 20px)}
+.seg{border-bottom-width:10px}.seg[aria-pressed=true]{box-shadow:0 0 0 2px var(--panel),0 0 0 5px var(--ink);z-index:2}.seg.playing{box-shadow:0 0 0 3px var(--taxi);z-index:2}.seg.busy{background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--c) 45%,var(--panel)) 0 10px,color-mix(in srgb,var(--c) 18%,var(--panel)) 10px 20px)}
 .seg .overlay{position:absolute;z-index:1;bottom:0;height:26px;border-top:2px solid var(--taxi);background:#1c2420cc;color:#fff;font-size:11px;padding:5px;white-space:nowrap;overflow:hidden}
 .thread{position:absolute;top:161px;height:6px;border-radius:3px;background:var(--c);opacity:.45}
 #head,#dropAt{position:absolute;top:0;bottom:0;width:2px;background:var(--bad);pointer-events:none;z-index:3}#dropAt{width:4px;background:var(--ink)}
@@ -96,7 +96,7 @@ dialog::backdrop{background:#0008}
 .deskButtons{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.deskButtons button,.deskButtons .button{padding:6px 10px;font-size:14px}
 summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weight:600;margin-bottom:8px}.takeBox>summary::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--c);margin:0 8px 0 4px;vertical-align:-1px}
 .whoIs>summary{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center;list-style:none;margin-bottom:6px}.whoIs>summary::-webkit-details-marker{display:none}.whoIs .p{display:flex;gap:6px;align-items:center}.whoIs .p img{width:34px;height:34px;border-radius:50%;object-fit:cover;object-position:top}.whoIs .edit{text-decoration:underline;font-size:14px;color:var(--soft)}
-.maker{font-weight:600}.by{align-items:end}.by button{margin-bottom:12px}.with{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}.with b{flex-basis:100%;font-weight:600}.take .with button{margin:0;padding:5px 10px;text-align:left;font-size:14px;border-left:5px solid var(--c)}.take .with button[aria-pressed=true]{background:var(--taxi);color:#1c2420;font-weight:600}.with small{display:block;font-weight:400;opacity:.8}
+.maker{font-weight:600}.by{align-items:end}.by button{margin-bottom:12px}#toFilm{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}#toFilm:empty{display:none}#toFilm label{display:flex;gap:10px;align-items:flex-start;margin:0;padding:8px 12px;border:1px solid var(--line);border-left:5px solid var(--c);border-radius:7px;background:var(--panel);color:inherit;font-size:14px;cursor:pointer}#toFilm input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--go)}#toFilm b{display:block;font-weight:600}#toFilm small{color:var(--soft)}.with{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}.with b{flex-basis:100%;font-weight:600}.take .with button{margin:0;padding:5px 10px;text-align:left;font-size:14px;border-left:5px solid var(--c)}.take .with button[aria-pressed=true]{background:var(--taxi);color:#1c2420;font-weight:600}.with small{display:block;font-weight:400;opacity:.8}
 .desk.filmed .panel{display:flex;flex-direction:column}.desk.filmed #pieces{order:-1}.desk.filmed .piece{border:0;padding:0 0 14px}
 #footage{margin-top:28px}.again{margin-bottom:4px}.shots{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0 12px}.shots:empty{display:none}.shot small.err{color:var(--bad);margin:0;font-size:14px}.shot{width:112px;font-size:14px}.shot video,.shot .coming{display:block;width:112px;aspect-ratio:9/16;object-fit:cover;border-radius:6px;background:var(--line);cursor:pointer;margin-bottom:4px}.shot .coming{display:grid;place-items:center;cursor:default;color:var(--soft)}.shot.now video{outline:3px solid var(--taxi)}.shot small{display:block;color:var(--soft)}.shot button{margin:0 0 4px!important;padding:4px 8px;font-size:14px}.photoRow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:8px 0}.photoRow b{min-width:80px;font-weight:600}.photos{align-items:center;gap:8px;margin:0 0 4px}.photos img{object-position:50% 20%;display:block}.photos span button{position:absolute;top:-7px;right:-7px;margin:0!important;padding:0;width:22px;height:22px;line-height:1;border-radius:50%}.angles.photos .plus{position:static;margin:0;width:auto;height:auto;padding:5px 10px;border-radius:7px;line-height:1.4}.who .photos{flex-basis:100%}.who .photos img{width:56px;height:56px}.desk:not(.filmed) .again{grid-column:1/-1;order:-1}.takeBox .frame:not(:has(video)){aspect-ratio:auto;height:64px;padding:0 10px}
 @media(max-width:760px){.posts{grid-template-columns:1fr}.pair{grid-template-columns:1fr}.pair .frame{max-width:240px}.heroGrid{grid-template-columns:110px 1fr;gap:14px}.setup{grid-template-columns:1fr}.take,.desk.filmed{grid-template-columns:minmax(0,1fr)}.desk.filmed #cutting{max-width:280px}.take .frame{max-width:240px}}
@@ -188,6 +188,7 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
       <span class="note" id="undecided"></span>
       <span class="err" id="message" role="alert"></span>
     </div>
+    <div id="toFilm" role="group" aria-label="What the yellow button films"></div>
     <div class="tl" id="tl"><div class="tlIn" id="tlIn"><div class="ruler" id="ruler" title="Press to play from here"></div><div class="lanes" id="lanes"></div><div id="head" hidden></div><div id="dropAt" hidden></div></div></div>
     <div class="under tlEnd"><span id="tlKey"></span><span><button id="undoEdit">Undo</button> <button id="asScript" title="The parts in the order of the story again">Reset the cut</button> <button id="otherFilm">+ Clip from another episode</button> <button id="add">+ Scene</button></span></div>
     <div id="unused" class="unused" hidden></div>
@@ -704,22 +705,33 @@ function paint() {
     : p.length > S.longest ? `${film.title} films at most ${S.longest} seconds at once. The app uses as few parts as it can, of similar length, and cuts where the scenes have least in common.${dressing ? ' It also starts a new part where somebody changes clothes.' : ''}`
     : dressing ? 'A new part starts where somebody changes clothes, so that the model gets only one picture of each person. The price does not change, because it is per second.' : '';
   const off = total !== p.length, text = !total ? 'Add a scene to start.'
-    : `${total} s in ${alone ? 'one take' : list.length + ' takes'}`;
+    : `${total} s`;
   $('total').replaceChildren(text, ...(total && off ? [`, but you chose ${p.length} s. `,
     el('button', {textContent: `Fit the scenes to ${p.length} seconds`, disabled: p.length < 3 * all.length || p.length > S.longest * all.length, onclick: fit})] : []));
   $('total').className = 'total' + (total && off ? ' off' : '');
 
-  const needD = list.filter(t => !usable('draft:' + t.id) && !busy(t));
+  const needD = toFilmNow(), open = needed(), scenesIn = ts => ts.reduce((n, t) => n + t.scenes.length, 0);
   const needQ = list.filter(t => usable('draft:' + t.id) && !usable('final:' + t.id) && !busy(t) && !tooLate(asset('draft:' + t.id)));
-  const everyPart = list.length === 1 ? 'the' : list.length === 2 ? 'both' : `all ${list.length}`;
-  const again = alone && !needD.length && !busy(list[0]);
+  const again = alone && !open.length && !busy(list[0]);
   $('drafts').textContent = alone ? `${modelOf(list[0]).sharp ? again ? 'Film a new draft' : 'Film a draft' : again ? 'Film it again' : 'Film it'} (${cost('draft', list)})`
-    : !needD.length ? 'All takes filmed'
-    : `Film ${needD.length === list.length ? everyPart : `${needD.length} of ${list.length}`} takes${needD.every(t => modelOf(t).sharp) ? needD.length === 1 ? ' as a draft' : ' as drafts' : ''} (${cost('draft', needD)})`;
+    : !needD.length ? list.some(busy) ? 'Filming…' : open.length ? 'Tick what to film' : 'All scenes filmed'
+    : `Film ${scenesIn(needD) === 1 ? '1 scene' : scenesIn(needD) === p.scenes.length ? `all ${p.scenes.length} scenes` : scenesIn(needD) + ' scenes'} (${cost('draft', needD)})`;
+  const rows = alone ? [] : idle().map(t => [t.id, t.scenes.map(s => s.title || 'Untitled'), `${t.seconds} s, ${cost('draft', [t])}`, colorOf(t.id)]);
+  if ($('toFilm').dataset.now !== JSON.stringify(rows)) {
+    const at = document.activeElement?.dataset?.film;
+    $('toFilm').dataset.now = JSON.stringify(rows);
+    $('toFilm').replaceChildren(...rows.map(([id, titles, note, color]) => {
+      const box = el('input', {type: 'checkbox', onchange: () => { ticks.set(S.id + id, box.checked); paint(); }}), e = el('label', {}, box, el('span', {}, el('b', {textContent: titles.join(' + ')}), el('small', {textContent: `${titles.length > 1 ? 'One take, ' : ''}${note}`})));
+      box.dataset.film = id; e.style.setProperty('--c', color);
+      return e;
+    }));
+    if (at) $('toFilm').querySelector(`[data-film="${at}"]`)?.focus();
+  }
+  for (const box of $('toFilm').querySelectorAll('input')) box.checked = needD.some(t => t.id === box.dataset.film);
   $('drafts').disabled = !(needD.length || again) || !heroReady || (again ? list : needD).some(t => waiting(t).length || tooLong(t));
-  $('drafts').onclick = () => make('draft', (again ? list : needD).map(t => t.id));
+  $('drafts').onclick = async () => { const ids = (again ? list : needD).map(t => t.id); await make('draft', ids); for (const id of ids) if (working('draft:' + id)) ticks.delete(S.id + id); paint(); };
   $('finals').textContent = !needQ.length ? 'Make 1080p' : alone ? `Make it 1080p (${cost('final', needQ)})`
-    : `Make ${needQ.length === list.length ? everyPart : `${needQ.length} of ${list.length}`} takes 1080p (${cost('final', needQ)})`;
+    : `Make ${scenesIn(needQ) === 1 ? '1 scene' : scenesIn(needQ) === p.scenes.length ? `all ${p.scenes.length} scenes` : scenesIn(needQ) + ' scenes'} 1080p (${cost('final', needQ)})`;
   $('finals').disabled = !needQ.length;
   $('finals').hidden = !film.sharp && !needQ.length;
   $('compare').hidden = clips().length < 2;
@@ -888,7 +900,7 @@ function paintCutting(one) {
 }
 // ---------- the timeline ----------
 // One block for each scene, in the order viewers see them. Blocks of one color are filmed in one go.
-const COLORS = ['#e0a100', '#3b82c4', '#c2557a', '#3f9b6c', '#8b62c9', '#d0672f', '#2f9da3', '#8a8f3c'];
+const COLORS = ['#3f9b6c', '#3b82c4', '#c2557a', '#8b62c9', '#d0672f', '#2f9da3', '#8a8f3c', '#7a5c48'];
 const colorOf = id => { const n = takes().findIndex(t => t.id === id || t.scenes.some(s => 'solo' + s.id === id)); return n < 0 ? '#7d8a82' : COLORS[n % COLORS.length]; };
 const faceOf = who => { const a = who === 'lead' ? asset('character') : S.library.find(x => x.key === who); return a && a.file && (a.own || a.mode === S.mode) ? a.file : ''; };
 // Once everything is filmed, moving a block changes only the cut, which is free. Before that it changes the script.
@@ -924,10 +936,14 @@ function inHalves(x) {
   const raw = S.timeline.find(y => y.id === x.piece)?.raw;
   return !!x.file && !!x.take && (asset('draft:' + x.take).versions || []).some(v => v.file === raw && v.halves.includes(x.scene));
 }
+// What the yellow button films: the takes that are not filmed yet or changed since, unless the person ticked something else.
+const ticks = new Map(), idle = () => takes().filter(t => !working('draft:' + t.id) && !working('final:' + t.id));
+const needed = () => idle().filter(t => !usable('draft:' + t.id));
+const toFilmNow = () => idle().filter(t => (takes().length > 1 ? ticks.get(S.id + t.id) : undefined) ?? !usable('draft:' + t.id));
 function paintTimeline() {
-  const all = segments(), long = all.reduce((n, x) => n + x.seconds, 0) || 1, now = chosenNow(), pc = n => 100 * n / long + '%', two = all.some(x => x.up);
-  const looks = all.map(x => { const d = 'draft:' + x.take, a = x.take ? asset(d) : {}, who = x.scene ? S.cast[x.scene]?.present || [] : [];
-    return {...x, color: colorOf(x.take), faces: who.map(faceOf).filter(Boolean).slice(0, 4), busy: !!x.take && (working(d) || working('draft:solo' + x.scene) || working('final:' + x.take)), halves: inHalves(x), old: !!x.file && !!a.file && !!a.outdated && !!x.scene, bad: !x.file && !!a.error}; });
+  const all = segments(), long = all.reduce((n, x) => n + x.seconds, 0) || 1, now = chosenNow(), will = toFilmNow(), need = needed(), pc = n => 100 * n / long + '%', two = all.some(x => x.up);
+  const looks = all.map(x => { const d = 'draft:' + x.take, a = x.take ? asset(d) : {}, who = x.scene ? S.cast[x.scene]?.present || [] : [], home = takes().find(t => t.scenes.some(s => s.id === x.scene))?.id;
+    return {...x, next: will.some(t => t.id === home), color: colorOf(home || x.take), faces: who.map(faceOf).filter(Boolean).slice(0, 4), busy: !!x.take && (working(d) || (!!home && working('draft:' + home)) || working('draft:solo' + x.scene) || working('final:' + x.take)), halves: inHalves(x), old: !!x.file && !!x.scene && need.some(t => t.id === home), bad: !x.file && !!a.error}; });
   const state = JSON.stringify([S.id, looks, now?.piece, now?.scene]);
   if ($('lanes').dataset.now === state) return;
   $('lanes').dataset.now = state;
@@ -945,7 +961,7 @@ function paintTimeline() {
       ...(x.file && !x.busy ? [el('video', {src: `/media/${x.file}#t=${(x.start + Math.min(1, x.seconds / 2)).toFixed(2)}`, muted: true, playsInline: true, preload: 'metadata', tabIndex: -1})] : []),
       el('b', {textContent: x.name || 'Untitled'}), el('i', {textContent: Math.round(x.seconds) + ' s'}),
       ...(x.file ? [] : [el('span', {className: 'faces'}, ...x.faces.slice(0, Math.max(1, Math.floor(x.seconds) - 2)).map(f => el('img', {src: '/media/' + f, alt: ''})))]),
-      ...(x.busy ? [el('em', {textContent: 'Filming…'})] : x.bad ? [el('em', {className: 'bad', textContent: 'Failed'})] : x.halves ? [el('em', {className: 'bad', textContent: 'Split screen', title: 'This was filmed as two pictures in one frame.'})] : x.old ? [el('em', {textContent: 'Changed', title: 'This was filmed before your last change.'})] : []));
+      ...(x.busy ? [el('em', {textContent: 'Filming…'})] : x.bad ? [el('em', {className: 'bad', textContent: 'Failed'})] : x.halves ? [el('em', {className: 'bad', textContent: 'Split screen', title: 'This was filmed as two pictures in one frame.'})] : x.next ? [el('em', {textContent: 'Will be filmed', title: 'The yellow button films this.'})] : x.old ? [el('em', {textContent: 'Changed', title: 'This was filmed before your last change.'})] : []));
     e.style.left = pc(x.at); e.style.width = `calc(${pc(x.seconds)} - ${i < looks.length - 1 && looks[i + 1].joined ? 0 : 3}px)`; e.style.setProperty('--c', x.color);
     e.setAttribute('aria-pressed', x.piece === now?.piece && x.scene === now?.scene);
     if (x.over) { const o = el('span', {className: 'overlay', textContent: x.over.name, title: `Shown over the talk: ${x.over.name}`}); o.style.left = 100 * x.over.at / x.seconds + '%'; o.style.width = 100 * Math.min(1, x.over.seconds / x.seconds) + '%'; e.append(o); }

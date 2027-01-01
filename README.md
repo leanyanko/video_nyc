@@ -118,6 +118,8 @@ keeps the main character, the look and the shape of the one you have open. "Some
   in its title is filmed apart, and the app cuts it in at the right place. You can decide this yourself: every scene shows what is "Filmed in
   one take" with it. Tick a scene to film it in that take, or untick it to film it on its own, also after filming. The film keeps what is
   there until the new take is filmed.
+- **What the yellow button films.** Above the timeline, every take is listed with the names of its scenes, its length and its price. Takes that
+  are new or changed are ticked. Tick what you want to film again, also if nothing changed. The scenes that will be filmed are marked in the timeline.
 - **Animals.** A scenario that introduces an animal, such as "Rex, a grey terrier", leads to the same question as a new person. With a
   picture it stays the same animal in every take.
 - **Flashbacks and other cuts.** The timeline shows the pieces of the film in order, and below it is everything that was filmed for the
