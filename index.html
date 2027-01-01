@@ -438,7 +438,7 @@ function fill(box, keys, empty) {
   box.replaceChildren(src.endsWith('mp4') ? el('video', {src, controls: true, playsInline: true, preload: 'metadata'}) : el('img', {src, alt: ''}));
 }
 
-const shapeOf = () => JSON.stringify([S.why_not, cutsPieces(), S.apart, S.project.split, takes().map(t => t.scenes.map(s => s.id)), S.project.scenes.map(s => s.id)]);
+const shapeOf = () => JSON.stringify([cutsPieces(), S.apart, S.project.split, takes().map(t => t.scenes.map(s => s.id)), S.project.scenes.map(s => s.id)]);
 // Seconds that the lines in quotes take when they are said.
 const wordsNeed = s => Math.round([...s.prompt.matchAll(/["“]([^"“”]+)["”]/g)].reduce((n, m) => n + m[1].trim().split(/\s+/).length, 0) / 3.5);
 // Where a filmed part starts. The model often opens with the reference pictures.
@@ -484,15 +484,14 @@ function buildScenes() {
           el('label', {className: 'grow'}, `Scene ${i + 1}`, bind(el('input', {value: s.title}), 'title', e => e.value)),
           el('label', {}, 'Length', bind(len, 'seconds', e => +e.value))),
         ...(all.length > 1 ? [el('div', {className: 'with', role: 'group', ariaLabel: 'Scenes filmed in one take with this one'},
-          el('b', {textContent: `Filmed in one take: ${t.seconds} of ${S.longest} s`}), ...all.map(x => {
-            const on = t.scenes.includes(x), no = on ? {} : S.why_not[t.id]?.[x.id] || {}, self = x === s,
-              why = no.why === 'too long' ? `too long, ${t.seconds + x.seconds} s` : no.why ? `${no.who.map(called).join(', ')}: other clothes` : '';
-            const b = el('button', {disabled: !!why || (self && t.scenes.length === 1), title: why ? '' : self ? 'Film this scene on its own' : on ? `Film “${x.title}” on its own` : `Film “${x.title}” in this take`, onclick: async () => {
+          el('b', {className: 'together'}), ...all.map(x => {
+            const on = t.scenes.includes(x), b = el('button', {onclick: async () => {
               if (timer) save();
               await saving;
               try { open(await post('/api/together', {scene: x.id, take: on ? '' : t.id})); } catch (e) { show(e); }
-            }}, `${on ? '✓ ' : ''}${x.title || 'Untitled'}`, el('small', {textContent: why || x.seconds + ' s'}));
-            b.style.setProperty('--c', colorOf(list.find(y => y.scenes.includes(x)).id)); b.setAttribute('aria-pressed', on);
+            }}, el('span'), el('small'));
+            b.dataset.tile = x.id;
+            b.setAttribute('aria-pressed', on);
             return b;
           }))] : []),
         el('div', {className: 'row by'}, el('label', {className: 'grow'}, 'Who films this scene', bind(el('select', {id: 'mo-' + s.id}), 'model', e => e.value)),
@@ -587,12 +586,33 @@ function paintList(title) {
 }
 function showList(on) { $('side').classList.toggle('open', on); $('openList').setAttribute('aria-expanded', on); }
 
+// Which scenes are filmed together with this one. Filled in place, so that new titles, lengths and clothes show at once.
+function paintTogether() {
+  const list = takes(), all = S.project.scenes;
+  for (const t of list) for (const s of t.scenes) {
+    const box = $('scene-' + s.id)?.querySelector('.with');
+    if (!box) continue;
+    box.querySelector('.together').textContent = `Filmed in one take: ${t.seconds} of ${S.longest} s`;
+    for (const b of box.querySelectorAll('[data-tile]')) {
+      const x = all.find(y => y.id === b.dataset.tile);
+      if (!x) continue;
+      const on = t.scenes.includes(x), no = on ? {} : S.why_not[t.id]?.[x.id] || {}, self = x === s, long = t.seconds + x.seconds;
+      const why = on ? '' : long > S.longest ? `too long, ${long} s` : no.who?.length ? `${no.who.map(called).join(', ')}: other clothes` : '';
+      b.disabled = !!why || (self && t.scenes.length === 1);
+      b.title = why ? '' : self ? 'Film this scene on its own' : on ? `Film “${x.title}” on its own` : `Film “${x.title}” in this take`;
+      b.firstChild.textContent = (on ? '✓ ' : '') + (x.title || 'Untitled');
+      b.lastChild.textContent = why || x.seconds + ' s';
+      b.style.setProperty('--c', colorOf(list.find(y => y.scenes.includes(x)).id));
+    }
+  }
+}
 function paint() {
   const p = S.project, list = takes();
   document.title = (p.title || 'Untitled') + ' · One Minute';
   paintList(p.title);
 
   if (layout !== shapeOf()) buildScenes();
+  paintTogether();
   $('mode').textContent = S.mode === 'real' ? `Real video, billed by ${S.service === 'kling' && p.model === 'kling' ? 'Kling' : 'fal.ai'}` : 'Practice mode: test clips, no cost';
   const film = model(p.model), models = JSON.stringify(S.models);
   if ($('modelNote').dataset.now !== models) {
@@ -907,7 +927,7 @@ const called = k => { const a = S.library.find(x => x.key === (k === 'lead' ? S.
 const faceOf = who => { const a = who === 'lead' ? asset('character') : S.library.find(x => x.key === who); return a && a.file && (a.own || a.mode === S.mode) ? a.file : ''; };
 // Once everything is filmed, moving a block changes only the cut, which is free. Before that it changes the script.
 const cutsPieces = () => S.edited || (S.timeline.length > 0 && S.timeline.every(x => x.recap || x.file));
-let chosenBlock = {}, dragged = null;
+let chosenBlock = {}, dragged = null, bringUp = ''; // bringUp: a new scene that the timeline scrolls to
 // The player shows an older cut than the timeline.
 const staleFilm = () => !!asset('film').outdated && !(takes().length === 1 && !S.edited && !S.opening?.recap);
 // [{piece, scene, name, at, seconds, take, file, start, over, up}]
@@ -972,11 +992,45 @@ function paintTimeline() {
     return e;
   }));
   if (held) $('lanes').querySelector('[aria-pressed=true]')?.focus({preventScroll: true});
+  if (bringUp && all.some(x => x.scene === bringUp)) { bringUp = ''; $('lanes').querySelector('[aria-pressed=true]')?.scrollIntoView({block: 'nearest', inline: 'nearest'}); }
   const several = takes().length > 1;
   $('tlKey').textContent = [several && 'Same color: filmed in one go', all.some(x => !x.file) && 'Dashed: not filmed yet', 'Drag a block to move it'].filter(Boolean).join(' · ');
   const shown = new Set(all.map(x => x.scene)), out = S.edited ? S.project.scenes.filter(s => !shown.has(s.id)) : [];
   $('unused').hidden = !out.length;
-  $('unused').replaceChildren('Not in the film:', ...out.map(s => el('button', {textContent: s.title, onclick: () => choose({scene: s.id})})));
+  const outNow = JSON.stringify([S.id, out.map(s => [s.id, s.title])]);
+  if ($('unused').dataset.now !== outNow) {
+    $('unused').dataset.now = outNow;
+    $('unused').replaceChildren('Not in the film:', ...out.map(s => {
+      const e = el('button', {textContent: s.title || 'Untitled', draggable: true, title: 'Drag it into the timeline', onclick: () => choose({scene: s.id})});
+      e.ondragstart = ev => { dragged = {scene: s.id, unused: true}; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', s.title || ' '); };
+      e.ondragend = () => { dragged = null; $('dropAt').hidden = true; };
+      return el('span', {}, e, el('button', {className: 'main', textContent: 'Put it in', title: 'Put it after the scene before it in the script', onclick: () => putBack(s.id)}));
+    }));
+  }
+}
+// Puts a scene that is not in the film after the scene that is before it in the script.
+function putBack(id) {
+  const all = segments(), list = S.project.scenes, before = list.slice(0, list.findIndex(s => s.id === id)).reverse().find(s => all.some(x => x.scene === s.id));
+  const i = before ? all.findLastIndex(x => x.scene === before.id) + 1 : all.findIndex(x => !x.recap);
+  dropPiece({scene: id, unused: true}, all[i]);
+}
+// Moves a piece of the film before a block, or to the end. A block in the middle of a piece divides that piece.
+function dropPiece(x, before) {
+  const rows = rowsNow(), all = segments();
+  let to = rows.length;
+  if (before) {
+    const own = all.filter(y => y.piece === before.piece), into = own.slice(0, own.findIndex(y => y.scene === before.scene)).reduce((n, y) => n + y.seconds, 0);
+    to = split(rows, rows.findIndex(r => r.id === before.piece), into);
+  }
+  if (x.unused) rows.splice(to, 0, {scene: x.scene});
+  else {
+    const from = rows.findIndex(r => r.id === x.piece);
+    if (from < 0 || to === from || to === from + 1) return;
+    const [r] = rows.splice(from, 1);
+    rows.splice(to > from ? to - 1 : to, 0, r);
+  }
+  chosenBlock = {video: S.id, piece: x.piece, scene: x.scene};
+  return edit(rows);
 }
 function paintSelection() {
   const now = chosenNow(), mine = now?.scene && takes().find(t => t.scenes.some(s => s.id === now.scene));
@@ -991,7 +1045,7 @@ $('ruler').onclick = e => { const box = $('ruler').getBoundingClientRect(), long
 // Where a dragged block would go: before the block with this number.
 function gapAt(x) {
   const box = $('lanes').getBoundingClientRect(), all = segments(), long = all.reduce((n, y) => n + y.seconds, 0), t = long * (x - box.left) / box.width;
-  const stops = all.map((y, i) => i).filter(i => !all[i].recap && !(cutsPieces() && all[i].joined)).concat(all.length), at = i => i < all.length ? all[i].at : long;
+  const stops = all.map((y, i) => i).filter(i => !all[i].recap && !(all[i].joined && dragged?.piece === all[i].piece && cutsPieces())).concat(all.length), at = i => i < all.length ? all[i].at : long;
   const i = stops.reduce((a, b) => Math.abs(at(b) - t) < Math.abs(at(a) - t) ? b : a);
   return {i, left: 100 * at(i) / long + '%'};
 }
@@ -1001,12 +1055,8 @@ $('tl').ondrop = e => {
   e.preventDefault();
   const all = segments(), before = all[gapAt(e.clientX).i], x = dragged;
   dragged = null; $('dropAt').hidden = true;
-  if (cutsPieces()) {
-    const rows = rowsNow(), from = rows.findIndex(r => r.id === x.piece), to = before ? rows.findIndex(r => r.id === before.piece) : rows.length;
-    if (from < 0 || to === from || to === from + 1) return;
-    const [r] = rows.splice(from, 1);
-    rows.splice(to > from ? to - 1 : to, 0, r);
-    edit(rows);
+  if (cutsPieces() || x.unused) {
+    dropPiece(x, before);
   } else {
     const list = S.project.scenes, from = list.findIndex(s => s.id === x.scene), to = before ? list.findIndex(s => s.id === before.scene) : list.length;
     if (from < 0 || to < 0 || to === from || to === from + 1) return;
@@ -1794,7 +1844,7 @@ addEventListener('hashchange', () => {
   const id = location.hash.slice(1);
   if (S && id !== S.id && S.projects.some(v => v.id === id && !v.removed)) visit(id).then(() => scrollTo(0, 0));
 });
-$('add').onclick = () => { const id = Math.random().toString(36).slice(2, 10); chosenBlock = {video: S.id, piece: id, scene: id}; S.project.scenes.push({id, title: 'New scene', prompt: '', seconds: 8, cut: false, place: 'auto'}); buildScenes(); later(); };
+$('add').onclick = () => { const id = Math.random().toString(36).slice(2, 10); chosenBlock = {video: S.id, piece: id, scene: id}; S.project.scenes.push({id, title: 'New scene', prompt: '', seconds: 8, cut: false, place: 'auto'}); bringUp = id; buildScenes(); paint(); later(); };
 $('openScript').onclick = () => {
   $('scriptErr').textContent = '';
   $('scriptHow').textContent = S.claude ? `Text without headings is split by Claude into scenes of ${S.project.length} seconds in total, for a few cents. That sends it to Anthropic.`

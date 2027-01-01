@@ -258,7 +258,7 @@ def new_project(source=None, copy=True, series=None):
 
 
 def set_project(pr, project):
-    before, own, split, pr["project"] = model_of(pr), own_models(pr), pr["project"]["split"], clean_project(project)
+    before, own, split, known, pr["project"] = model_of(pr), own_models(pr), pr["project"]["split"], {s["id"] for s in pr["project"]["scenes"]}, clean_project(project)
     if pr["project"]["split"] != split:
         pr.pop("by_hand", None)
     if model_of(pr) != before:  # each model has its own parts, and what it filmed comes back with it
@@ -271,7 +271,22 @@ def set_project(pr, project):
         settle(pr)
         if own_models(pr) != own:
             recall(pr)
+    if pr.get("edit") is not None:  # new scenes are in the film at once, after the scene before them in the script
+        place_new(pr, [s["id"] for s in pr["project"]["scenes"] if s["id"] not in known])
     pr["rev"] += 1
+
+
+def place_new(pr, new):
+    ids, where = [s["id"] for s in pr["project"]["scenes"]], scene_pieces(pr)
+    for sid in new:
+        rows, earlier = pr["edit"], ids[:ids.index(sid)]
+        at, p = 0, where[sid]
+        for n, x in enumerate(rows, 1):
+            if any(y in earlier and min(q, x["start"] + x["seconds"]) - max(b, x["start"]) > 0.3 for y, b, q in spans_of(pr, x)):
+                at = n
+        row = clean_edit([{"take": p["take"]["id"], "start": p["from"], "seconds": p["to"] - p["from"], "name": next(s["title"] for s in pr["project"]["scenes"] if s["id"] == sid)}])[0]
+        pr["edit"] = rows[:at] + [row] + rows[at:]
+        pr["shows"] = dict(pr.get("shows") or {}, **{row["id"]: {"file": None, "scenes": [[sid, p["from"], p["to"]]]}})
 
 
 def save_state():
@@ -538,6 +553,8 @@ def remember_scenes(pr):
 def replan(pr):
     """Pieces of the film that are not filmed yet follow the takes: each of their scenes is shown in the take it will be filmed in."""
     rows, shows = pr.get("edit"), pr.get("shows") or {}
+    if rows is None and any(not x["file"] for x in shows.values()):  # left from a cut that is not there any more
+        pr["shows"] = {k: x for k, x in shows.items() if x["file"]}
     if rows is None or all(x["file"] for x in rows):
         return
     if not any(x["file"] or x.get("over") for x in rows):  # nothing is filmed, so there is nothing to keep
@@ -546,7 +563,8 @@ def replan(pr):
         return
     where, out, done = scene_pieces(pr), [], set()
     for x in rows:
-        inside = [] if x["file"] else [sid for sid, _, _ in sorted(spans_of(pr, x), key=lambda y: y[1]) if sid in where and sid not in done]
+        inside = [] if x["file"] else [sid for sid, p, q in sorted(spans_of(pr, x), key=lambda y: y[1]) if sid in where and sid not in done
+                                       and min(q, x["start"] + x["seconds"]) - max(p, x["start"]) > 0.3]
         if not inside:
             if x["file"] or x["take"] in {p["take"]["id"] for p in where.values()}:
                 out.append((x, shows.get(x["id"])))
@@ -1122,6 +1140,14 @@ def change_edit(pr, rows):
     """Cuts the film in another way. rows as in timeline(), but with the files and the times that the page shows. None = the parts in
     the order of the story again."""
     def as_filmed(x):
+        if x.get("scene") and not x.get("file"):  # a scene that was not in the film: from its take, filmed or not
+            p = scene_pieces(pr).get(x["scene"])
+            if not p:
+                raise Problem("This scene is not there any more.")
+            a, tid = pr["assets"].get("draft:" + p["take"]["id"], {}), p["take"]["id"]
+            first, last = (scene_times(pr, tid).get(x["scene"]) if a.get("file") and a.get("mode") == mode() else None) or (None, None)
+            return {"file": a["file"] if last else None, "take": tid, "start": first if last else p["from"], "seconds": last - first if last else p["to"] - p["from"],
+                    "name": next(s["title"] for s in pr["project"]["scenes"] if s["id"] == x["scene"])}
         if not x.get("file"):
             return x
         if not re.fullmatch(r"[\w-]+\.mp4", str(x["file"])) or not (MEDIA / x["file"]).is_file():
