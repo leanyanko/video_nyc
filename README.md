@@ -123,9 +123,9 @@ keeps the main character, the look and the shape of the one you have open. "Some
 - **Animals.** A scenario that introduces an animal, such as "Rex, a grey terrier", leads to the same question as a new person. With a
   picture it stays the same animal in every take.
 - **Flashbacks and other cuts.** The timeline shows the pieces of the film in order, and below it is everything that was filmed for the
-  video, older takes too. Stop the film at a moment and press "Put a clip in here". The talk can go on while the clip is seen, or the film
-  waits and the clip plays with its own sound. Pieces can be moved, shortened, divided and taken out. All of it is free and can be undone,
-  and the film joins itself after each change.
+  video, older takes too. To put another clip inside a scene, stop the film at that moment and press "+ Clip", or drag it there. The talk
+  can go on while the clip is seen, or the film waits and the clip plays with its own sound. "+ Clip" also puts it between two scenes.
+  Pieces can be moved, shortened, divided and taken out. All of it is free and can be undone, and the film joins itself after each change.
 - **The next episode in the same setup.** "Next episode from the last picture" makes a new video that goes on where the open one ends: same
   room, places and clothes. Any video can also start from another one under "People and look", and from an earlier moment if the last picture
   is dark or blurred. The model gets the picture as a guide for the first shot, so expect a close match rather than the same frame.

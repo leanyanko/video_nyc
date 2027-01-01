@@ -88,9 +88,9 @@ dialog::backdrop{background:#0008}
 .seg .faces{position:absolute;z-index:1;left:5px;bottom:5px;display:flex}.faces img{width:26px;height:26px;border-radius:50%;object-fit:cover;object-position:top;border:2px solid var(--panel);margin-right:-8px}
 .seg em{position:absolute;z-index:1;left:0;right:0;top:56px;font-style:normal;font-size:12px;text-align:center;background:var(--taxi);color:#1c2420}.seg.todo em{top:42px}.seg em.bad{background:var(--bad);color:var(--panel)}
 .seg{border-bottom-width:10px}.seg[aria-pressed=true]{box-shadow:0 0 0 2px var(--panel),0 0 0 5px var(--ink);z-index:2}.seg.playing{box-shadow:0 0 0 3px var(--taxi);z-index:2}.seg.busy{background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--c) 45%,var(--panel)) 0 10px,color-mix(in srgb,var(--c) 18%,var(--panel)) 10px 20px)}
-.seg .overlay{position:absolute;z-index:1;bottom:0;height:26px;border-top:2px solid var(--taxi);background:#1c2420cc;color:#fff;font-size:11px;padding:5px;white-space:nowrap;overflow:hidden}
+.seg .overlay{position:absolute;z-index:1;bottom:0;height:48px;border:2px solid var(--taxi);border-radius:5px;background:#1c2420;color:#fff;font-size:11px;overflow:hidden}.seg .overlay u{position:absolute;left:0;right:0;bottom:0;padding:1px 4px;background:#1c2420cc;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .thread{position:absolute;top:161px;height:6px;border-radius:3px;background:var(--c);opacity:.45}
-#head,#dropAt{position:absolute;top:0;bottom:0;width:2px;background:var(--bad);pointer-events:none;z-index:3}#dropAt{width:4px;background:var(--ink)}
+#head,#dropAt{position:absolute;top:0;bottom:0;width:2px;background:var(--bad);pointer-events:none;z-index:3}#dropAt{width:4px;background:var(--ink)}#dropAt.over{top:auto;bottom:10px;height:48px;border:3px solid var(--taxi);border-radius:5px;background:#f5c51866}
 .tlEnd{margin:10px 0 18px;flex-wrap:wrap}.unused{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px;font-size:14px;color:var(--soft)}
 .desk.filmed{display:grid;grid-template-columns:240px minmax(0,1fr);gap:28px;align-items:start}.desk.filmed .take{display:flex;flex-direction:column-reverse;gap:8px}.desk.filmed .takeBox .frame{max-width:180px}
 .deskButtons{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.deskButtons button,.deskButtons .button{padding:6px 10px;font-size:14px}
@@ -190,12 +190,12 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
     </div>
     <div id="toFilm" role="group" aria-label="What the yellow button films"></div>
     <div class="tl" id="tl"><div class="tlIn" id="tlIn"><div class="ruler" id="ruler" title="Press to play from here"></div><div class="lanes" id="lanes"></div><div id="head" hidden></div><div id="dropAt" hidden></div></div></div>
-    <div class="under tlEnd"><span id="tlKey"></span><span><button id="undoEdit">Undo</button> <button id="asScript" title="The parts in the order of the story again">Reset the cut</button> <button id="otherFilm">+ Clip from another episode</button> <button id="add">+ Scene</button></span></div>
+    <div class="under tlEnd"><span id="tlKey"></span><span><button id="undoEdit">Undo</button> <button id="asScript" title="The parts in the order of the story again">Reset the cut</button> <button id="otherFilm">+ Clip</button> <button id="add">+ Scene</button></span></div>
     <div id="unused" class="unused" hidden></div>
     <p class="err" id="editErr" role="alert"></p>
     <div class="desk" id="desk">
       <section id="cutting" hidden><div id="filmFrame"></div>
-        <p class="deskButtons"><button id="putIn"></button> <button id="cutHere"></button></p>
+        <p class="deskButtons"><button id="cutHere"></button></p>
         <p class="note" id="filmNote"></p>
         <p class="deskButtons"><button id="join">Join again</button> <a class="button" id="filmGet" hidden>Download</a></p>
         <details id="filmOld"><summary>Earlier versions of the film</summary><div id="filmVersions" class="versions"></div></details></section>
@@ -275,6 +275,8 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
     <label>Film<select id="clipPick"></select></label>
     <div class="row"><label class="grow">Starts at, in seconds<input type="number" id="clipFrom" min="0" step="0.1"></label><label class="grow">Length, in seconds<input type="number" id="clipLong" min="0.5" max="300" step="0.1"></label></div>
     <p><button type="button" id="clipTry">Play this piece</button> <button type="button" id="clipHere">Start at the moment shown (<span id="clipNow">0.0</span>)</button></p>
+    <label id="clipWherePart">Place in the film<select id="clipWhere"></select></label>
+    <p class="note" id="clipTip">To put it inside a scene, stop the film at that moment first. You can also drag it there later.</p>
     <label id="clipHowPart">Sound<select id="clipHow"><option value="over">The talk goes on, and the clip is only seen</option><option value="own">The film waits, and the clip plays with its own sound</option></select></label>
     <p class="err" id="clipErr" role="alert"></p></div></div>
   <div class="blockEnd"><button>Cancel</button><button type="button" class="main" id="clipUse">Put it in (free)</button></div></form></dialog>
@@ -854,6 +856,17 @@ async function edit(rows, remember = true) {
   catch (e) { $('editErr').textContent = e.message; return e.message; }
   finally { editBusy = false; $('pieces').dataset.now = ''; paint(); }
 }
+// Saves the cut, then selects what was put in and scrolls the timeline to it. n is its number in rows.
+async function editAndShow(rows, n) {
+  const mine = S.id, done = await edit(rows);
+  if (done !== true || S.id !== mine) return done;
+  // The app may have joined pieces that follow each other, so the number can be another one now.
+  const now = S.timeline.filter(y => !y.recap), want = rows[n], o = want.over;
+  const x = now.find(y => o ? y.over && y.over.file === o.file && Math.abs(y.over.start - o.start) < .05 && Math.abs(y.start + y.over.at - want.start - o.at) < .1 : want.id ? y.id === want.id : y.file === want.file && Math.abs(y.start - want.start) < .05 && !rows.some(z => z.id === y.id)) || now[n];
+  const block = x && segments().filter(y => y.piece === x.id).find(y => !o || y.over);
+  if (block) { bringUp = block.piece; $('lanes').dataset.now = ''; choose(block); }
+  return true;
+}
 function pieceRow(x, i) {
   const at = begins()[i], n = S.timeline.slice(0, i).filter(y => !y.recap).length, rows = () => rowsNow();
   const change = f => { const all = rows(); f(all[n], all); edit(all); };
@@ -866,7 +879,7 @@ function pieceRow(x, i) {
       field('to', x.start + x.seconds, v => change(r => { r.seconds = Math.max(.3, v - r.start); }), .3)] : []),
     ...(x.over ? [el('div', {className: 'over'}, el('p', {}, `Shown over the talk: “${x.over.name}”`),
       field('Begins after', x.over.at, v => change(r => { r.over.at = v; })), field('Length', x.over.seconds, v => change(r => { r.over.seconds = v; }), .3),
-      el('button', {textContent: 'Choose another clip', onclick: () => pickFootage({kind: 'over', n, clip: x.over})}), el('button', {textContent: 'Take the clip out', onclick: () => change(r => { r.over = null; })}))] : []),
+      el('button', {textContent: 'Choose another clip', onclick: () => pickFootage({n, clip: x.over})}), el('button', {textContent: 'Let the film wait for it', title: 'The clip plays with its own sound, and the talk goes on after it', onclick: () => { const all = rows(), {at: into, ...clip} = all[n].over; all[n].over = null; const to = split(all, n, into); all.splice(to, 0, clip); editAndShow(all, to); }}), el('button', {textContent: 'Take the clip out', onclick: () => change(r => { r.over = null; })}))] : []),
     el('div', {}, ...(x.file ? [el('button', {textContent: 'Play from here', onclick: () => { const v = $('filmFrame').querySelector('video'); if (v) { v.currentTime = at + .01; v.play(); } }})] : []),
       ...(x.recap ? [] : [el('button', {textContent: '◀ Earlier', disabled: !n, onclick: () => change((r, all) => all.splice(n - 1, 0, all.splice(n, 1)[0]))}),
         el('button', {textContent: 'Later ▶', disabled: last, onclick: () => change((r, all) => all.splice(n + 1, 0, all.splice(n, 1)[0]))}),
@@ -893,12 +906,12 @@ function paintCutting(one) {
   if (video) video.ontimeupdate = () => mark(video);
   const stale = !one && f.file && f.outdated, busy = working('film') || editBusy;
   // While the film is older than the pieces, its times are not the times of the pieces.
-  $('putIn').disabled = $('cutHere').disabled = busy || !video || stale || !ready;
+  $('cutHere').disabled = busy || !video || stale || !ready;
   mark(video);
   $('filmNote').className = f.error && !one ? 'err' : 'note';
   $('filmNote').textContent = one ? 'One continuous take.' : f.error || (busy ? '' : !ready ? 'Film the missing parts, or take them out of the list.' : stale ? 'Something changed since this was joined.' : f.quality || '');
   $('filmGet').hidden = one || busy || !f.file;
-  if (f.file) { $('filmGet').href = '/media/' + f.file; $('filmGet').download = (S.project.title || 'film') + '.mp4'; }
+  if (f.file) { $('filmGet').textContent = staleFilm() ? 'Download the older version' : 'Download'; $('filmGet').href = '/media/' + f.file; $('filmGet').download = (S.project.title || 'film') + '.mp4'; }
   $('join').hidden = one || busy || !ready || (f.file && !f.outdated);
   $('join').textContent = f.file ? 'Join again (free)' : 'Join the pieces (free)';
   $('join').className = 'main';
@@ -916,7 +929,7 @@ function paintCutting(one) {
     const used = new Set(pieces.flatMap(x => [x.file, x.over?.file]));
     $('shots').replaceChildren(...S.footage.map(v => el('div', {className: 'shot'}, el('video', {src: '/media/' + v.file, controls: true, playsInline: true, preload: 'metadata'}),
       el('h3', {textContent: v.label}), el('p', {className: 'note', textContent: `${v.seconds} s, ${clock(v.made)}${used.has(v.file) ? '. In the film.' : ''}`}),
-      el('button', {textContent: 'Add to the end of the film', onclick: () => edit([...rowsNow(), {file: v.file, take: v.take, start: 0, seconds: v.seconds, name: v.label}])}))));
+      el('button', {textContent: 'Add to the end of the film', onclick: () => { const rows = rowsNow(); editAndShow([...rows, {file: v.file, take: v.take, start: 0, seconds: v.seconds, name: v.label}], rows.length); }}))));
   }
 }
 // ---------- the timeline ----------
@@ -927,7 +940,7 @@ const called = k => { const a = S.library.find(x => x.key === (k === 'lead' ? S.
 const faceOf = who => { const a = who === 'lead' ? asset('character') : S.library.find(x => x.key === who); return a && a.file && (a.own || a.mode === S.mode) ? a.file : ''; };
 // Once everything is filmed, moving a block changes only the cut, which is free. Before that it changes the script.
 const cutsPieces = () => S.edited || (S.timeline.length > 0 && S.timeline.every(x => x.recap || x.file));
-let chosenBlock = {}, dragged = null, bringUp = ''; // bringUp: a new scene that the timeline scrolls to
+let chosenBlock = {}, dragged = null, bringUp = ''; // bringUp: a new scene or piece that the timeline scrolls to
 // The player shows an older cut than the timeline.
 const staleFilm = () => !!asset('film').outdated && !(takes().length === 1 && !S.edited && !S.opening?.recap);
 // [{piece, scene, name, at, seconds, take, file, start, over, up}]
@@ -958,6 +971,8 @@ function inHalves(x) {
   const raw = S.timeline.find(y => y.id === x.piece)?.raw;
   return !!x.file && !!x.take && (asset('draft:' + x.take).versions || []).some(v => v.file === raw && v.halves.includes(x.scene));
 }
+// A clip may carry the name of its episode. On a small block, the part after “Episode —” says more.
+const brief = name => name.replace(/^episode\s*[\d.]*\s*[—–:-]\s*/i, '') || name;
 // What the yellow button films: the takes that are not filmed yet or changed since, unless the person ticked something else.
 const ticks = new Map(), idle = () => takes().filter(t => !working('draft:' + t.id) && !working('final:' + t.id));
 const needed = () => idle().filter(t => !usable('draft:' + t.id));
@@ -981,18 +996,23 @@ function paintTimeline() {
     const e = el('button', {className: `seg ${x.up ? 'up' : 'down'}${x.file ? ' has' : ' todo'}${x.busy ? ' busy' : ''}${x.joined ? ' join' : ''}`, draggable: !x.recap, title: `${x.name}, ${+x.seconds.toFixed(1)} seconds`,
       onclick: () => { choose(x); seek(x.at); }},
       ...(x.file && !x.busy ? [el('video', {src: `/media/${x.file}#t=${(x.start + Math.min(1, x.seconds / 2)).toFixed(2)}`, muted: true, playsInline: true, preload: 'metadata', tabIndex: -1})] : []),
-      el('b', {textContent: x.name || 'Untitled'}), el('i', {textContent: Math.round(x.seconds) + ' s'}),
+      el('b', {textContent: (x.scene ? x.name : brief(x.name || '')) || 'Untitled'}), el('i', {textContent: Math.round(x.seconds) + ' s'}),
       ...(x.file ? [] : [el('span', {className: 'faces'}, ...x.faces.slice(0, Math.max(1, Math.floor(x.seconds) - 2)).map(f => el('img', {src: '/media/' + f, alt: ''})))]),
       ...(x.busy ? [el('em', {textContent: 'Filming…'})] : x.bad ? [el('em', {className: 'bad', textContent: 'Failed'})] : x.halves ? [el('em', {className: 'bad', textContent: 'Split screen', title: 'This was filmed as two pictures in one frame.'})] : x.next ? [el('em', {textContent: 'Will be filmed', title: 'The yellow button films this.'})] : x.old ? [el('em', {textContent: 'Changed', title: 'This was filmed before your last change.'})] : []));
     e.style.left = pc(x.at); e.style.width = `calc(${pc(x.seconds)} - ${i < looks.length - 1 && looks[i + 1].joined ? 0 : 3}px)`; e.style.setProperty('--c', x.color);
     e.setAttribute('aria-pressed', x.piece === now?.piece && x.scene === now?.scene);
-    if (x.over) { const o = el('span', {className: 'overlay', textContent: x.over.name, title: `Shown over the talk: ${x.over.name}`}); o.style.left = 100 * x.over.at / x.seconds + '%'; o.style.width = 100 * Math.min(1, x.over.seconds / x.seconds) + '%'; e.append(o); }
+    if (x.over) { const o = el('span', {className: 'overlay', title: `Shown over the talk: ${x.over.name}`}, el('video', {src: `/media/${x.over.file}#t=${(x.over.start + Math.min(1, x.over.seconds / 2)).toFixed(2)}`, muted: true, playsInline: true, preload: 'auto', tabIndex: -1}), el('u', {textContent: brief(x.over.name)})); o.style.left = 100 * x.over.at / x.seconds + '%'; o.style.width = 100 * Math.min(1, x.over.seconds / x.seconds) + '%'; e.append(o); }
+    if (x.over) { // can be moved by itself: along the talk, over another scene, or between two scenes
+      const o = e.querySelector('.overlay');
+      o.draggable = true;
+      o.ondragstart = ev => { ev.stopPropagation(); const q = o.getBoundingClientRect(); dragged = {...x, overlay: true, long: x.over.seconds, grab: x.over.seconds * (ev.clientX - q.left) / q.width}; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', x.over.name || ' '); };
+    }
     e.ondragstart = ev => { dragged = x; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', x.name || ' '); };
     e.ondragend = () => { dragged = null; $('dropAt').hidden = true; };
     return e;
   }));
   if (held) $('lanes').querySelector('[aria-pressed=true]')?.focus({preventScroll: true});
-  if (bringUp && all.some(x => x.scene === bringUp)) { bringUp = ''; $('lanes').querySelector('[aria-pressed=true]')?.scrollIntoView({block: 'nearest', inline: 'nearest'}); }
+  if (bringUp && all.some(x => x.scene === bringUp || x.piece === bringUp)) { bringUp = ''; $('lanes').querySelector('[aria-pressed=true]')?.scrollIntoView({block: 'nearest', inline: 'nearest'}); }
   const several = takes().length > 1;
   $('tlKey').textContent = [several && 'Same color: filmed in one go', all.some(x => !x.file) && 'Dashed: not filmed yet', 'Drag a block to move it'].filter(Boolean).join(' · ');
   const shown = new Set(all.map(x => x.scene)), out = S.edited ? S.project.scenes.filter(s => !shown.has(s.id)) : [];
@@ -1018,11 +1038,16 @@ function putBack(id) {
 function dropPiece(x, before) {
   const rows = rowsNow(), all = segments();
   let to = rows.length;
-  if (before) {
-    const own = all.filter(y => y.piece === before.piece), into = own.slice(0, own.findIndex(y => y.scene === before.scene)).reduce((n, y) => n + y.seconds, 0);
-    to = split(rows, rows.findIndex(r => r.id === before.piece), into);
-  }
+  if (before) to = startOf(rows, before);
   if (x.unused) rows.splice(to, 0, {scene: x.scene});
+  else if (x.overlay) {
+    const r = rows.find(y => y.id === x.piece), {at, ...clip} = r.over;
+    r.over = null;
+    // startOf() may have divided the piece, and the clip went along with the second half.
+    rows.forEach(y => { if (y !== r && !y.id && y.over?.file === clip.file) y.over = null; });
+    rows.splice(to, 0, clip);
+    return editAndShow(rows, to);
+  }
   else {
     const from = rows.findIndex(r => r.id === x.piece);
     if (from < 0 || to === from || to === from + 1) return;
@@ -1049,12 +1074,54 @@ function gapAt(x) {
   const i = stops.reduce((a, b) => Math.abs(at(b) - t) < Math.abs(at(a) - t) ? b : a);
   return {i, left: 100 * at(i) / long + '%'};
 }
-$('tl').ondragover = e => { if (!dragged) return; e.preventDefault(); $('dropAt').hidden = false; $('dropAt').style.left = gapAt(e.clientX).left; };
+// The moment inside a filmed block that a dragged piece is over, or null near the edge of a block, where it goes between two blocks.
+// A clip that belongs to no scene is shown over the talk there. Anything else divides the block.
+function insideAt(x) {
+  const d = dragged, box = $('lanes').getBoundingClientRect(), all = segments(), long = all.reduce((n, y) => n + y.seconds, 0), t = long * (x - box.left) / box.width;
+  const b = all.find(y => t >= y.at && t < y.at + y.seconds), r = S.timeline.find(y => y.id === d.piece), same = b?.piece === d.piece, edge = same && d.overlay ? 0 : b ? Math.min(2, b.seconds / 4) : 0;
+  if (!b || !b.file || b.recap || !cutsPieces() || d.unused || !d.overlay && (same || !r?.file) || t < b.at + edge || t > b.at + b.seconds - edge) return null;
+  const over = d.overlay || (!d.scene && !r.over), secs = Math.min(d.overlay ? d.long : r.seconds, b.seconds), at = over ? Math.max(b.at, Math.min(t - (d.grab || 0), b.at + b.seconds - secs)) : t;
+  return {block: b, into: at - b.at, over, seconds: secs, left: 100 * at / long + '%', width: over ? 100 * secs / long + '%' : ''};
+}
+// Shows a clip over the talk of piece n. Two clips over one piece need the piece divided between them. Gives the number of the piece, or -1.
+function putOver(rows, n, clip) {
+  const o = rows[n].over;
+  if (!o) { rows[n].over = clip; return n; }
+  const ends = clip.at + clip.seconds;
+  if (clip.at >= o.at + o.seconds - .05 && clip.at >= .3) { const to = split(rows, n, clip.at); rows[to].over = {...clip, at: 0}; return to; }
+  if (ends <= o.at + .05 && o.at >= .3) { split(rows, n, o.at); rows[n].over = {...clip, seconds: Math.min(clip.seconds, o.at - clip.at)}; return n; }
+  return -1;
+}
+function dropInside(x, spot) {
+  const rows = rowsNow(), own = segments().filter(y => y.piece === spot.block.piece), n = () => rows.findIndex(r => r.id === spot.block.piece);
+  const into = own.slice(0, own.findIndex(y => y.scene === spot.block.scene && y.at === spot.block.at)).reduce((a, y) => a + y.seconds, 0) + spot.into;
+  const from = rows.findIndex(r => r.id === x.piece);
+  let to;
+  if (spot.over) {
+    const {id, take, over, at, ...clip} = x.overlay ? rows[from].over : rows[from];
+    if (x.overlay) rows[from].over = null; else rows.splice(from, 1);
+    to = putOver(rows, n(), {...clip, at: into, seconds: spot.seconds});
+    if (to < 0) return void ($('editErr').textContent = 'Another clip is shown at that moment already. Move it or take it out first.');
+  } else {
+    const [r] = rows.splice(from, 1);
+    to = split(rows, n(), into);
+    rows.splice(to, 0, r);
+  }
+  return editAndShow(rows, to);
+}
+$('tl').ondragover = e => {
+  if (!dragged) return;
+  e.preventDefault();
+  const spot = insideAt(e.clientX), d = $('dropAt');
+  d.hidden = false; d.className = spot?.over ? 'over' : '';
+  d.style.left = (spot || gapAt(e.clientX)).left; d.style.width = spot?.width || '';
+};
 $('tl').ondrop = e => {
   if (!dragged) return;
   e.preventDefault();
-  const all = segments(), before = all[gapAt(e.clientX).i], x = dragged;
+  const all = segments(), before = all[gapAt(e.clientX).i], x = dragged, spot = insideAt(e.clientX);
   dragged = null; $('dropAt').hidden = true;
+  if (spot) return void dropInside(x, spot);
   if (cutsPieces() || x.unused) {
     dropPiece(x, before);
   } else {
@@ -1080,7 +1147,6 @@ document.querySelectorAll('[data-tab]').forEach(e => { e.onclick = () => showTab
 // The piece that is playing.
 function mark(video) {
   const at = begins(), t = video?.currentTime || 0;
-  $('putIn').textContent = `Put a clip in here (${mmss(t)})`;
   $('cutHere').textContent = `Cut here (${mmss(t)})`;
   const all = segments(), long = all.reduce((n, x) => n + x.seconds, 0), live = !!video && !staleFilm() && t > .05 && t < long;
   $('head').hidden = !live;
@@ -1093,6 +1159,11 @@ function moment() {
   let i = at.findLastIndex(x => x <= t + .001);
   if (S.timeline[i].recap && S.timeline.length > i + 1) return {n: 0, into: 0};
   return {n: i - (S.timeline[0].recap ? 1 : 0), into: Math.min(S.timeline[i].seconds, t - at[i])};
+}
+// Where a block begins in the list of pieces. If that is inside a piece, the piece is divided there.
+function startOf(rows, block) {
+  const own = segments().filter(y => y.piece === block.piece);
+  return split(rows, rows.findIndex(r => r.id === block.piece), own.slice(0, own.findIndex(y => y.scene === block.scene)).reduce((n, y) => n + y.seconds, 0));
 }
 // Divides a piece in two. A clip that is shown over it goes along, whole or in two.
 function split(rows, n, into) {
@@ -1110,48 +1181,59 @@ function split(rows, n, into) {
   return n + 1;
 }
 $('cutHere').onclick = () => { const {n, into} = moment(), rows = rowsNow(); split(rows, n, into); if (rows.length > rowsNow().length) edit(rows); };
-$('putIn').onclick = () => { $('filmFrame').querySelector('video').pause(); pickFootage({kind: 'here', ...moment()}); };
-$('otherFilm').onclick = () => pickFootage({kind: 'end'});
+$('otherFilm').onclick = () => { $('filmFrame').querySelector('video')?.pause(); pickFootage(); };
 $('undoEdit').onclick = async () => { const rows = undo.pop(); if (await edit(rows, false) !== true) undo.push(rows); paint(); };
 $('asScript').onclick = () => edit(null);
 $('join').onclick = () => make('film');
-// where = {kind: 'here', n, into} for a moment of the film, {kind: 'over', n, clip} to change a clip, {kind: 'end'}
-async function pickFootage(where) {
-  const box = $('clipBox'), pick = $('clipPick'), video = $('clipVideo'), from = $('clipFrom'), long = $('clipLong'), how = $('clipHow');
+// Puts a clip in: inside a scene, at the moment where the film is stopped, or after any block. change = {n, clip}: another clip for the one
+// that is shown over piece n.
+async function pickFootage(change) {
+  const box = $('clipBox'), pick = $('clipPick'), video = $('clipVideo'), from = $('clipFrom'), long = $('clipLong'), how = $('clipHow'), spot = $('clipWhere');
   if (timer) save();
   await saving;
   let list;
   try { list = (await post('/api/footage', {})).footage; } catch (e) { return show(e); }
-  if (where.kind === 'end') list = list.filter(v => !v.own);
-  $('clipErr').textContent = list.length ? '' : 'No other video of this series has been filmed yet.';
-  $('clipTitle').textContent = where.kind === 'here' ? `Put a clip in at ${mmss($('filmFrame').querySelector('video').currentTime)}` : where.kind === 'over' ? 'Choose another clip' : 'Add film from another episode';
-  $('clipHowPart').hidden = where.kind !== 'here';
+  const film = $('filmFrame').querySelector('video'), t = film && !$('cutting').hidden && !staleFilm() ? film.currentTime : 0;
+  const blocks = segments(), now = chosenNow(), on = blocks.find(x => !x.recap && x.file && t > x.at + .3 && t < x.at + x.seconds - .3), here = !change && on && moment();
+  $('clipErr').textContent = list.length ? '' : 'Nothing has been filmed yet.';
+  $('clipTitle').textContent = change ? 'Choose another clip' : 'Put a clip in';
+  $('clipWherePart').hidden = !!change;
+  spot.replaceChildren(...(here ? [el('option', {value: 'here', textContent: `Inside “${on.name}”, at ${mmss(t)}, where the film is stopped`})] : []),
+    ...blocks.map((x, i) => el('option', {value: i, textContent: `After “${x.name}”${i === blocks.length - 1 ? ' (the end)' : ''}`})));
+  spot.value = here ? 'here' : Math.max(0, blocks.findIndex(x => x.piece === now?.piece && x.scene === now?.scene));
+  $('clipTip').hidden = !!change || !!here || !film;
   const groups = [...new Set(list.map(v => v.own ? '' : v.video))];
   pick.replaceChildren(...groups.map(g => el('optgroup', {label: g || 'This episode'}, ...list.flatMap((v, n) => (v.own ? '' : v.video) === g ? [el('option', {value: n, textContent: `${v.label} (${Math.round(v.seconds)} s${v.own ? ', ' + clock(v.made) : ''})`})] : []))));
   let stop = null;
+  const over = () => !change && spot.value === 'here' && how.value === 'over';
   const seek = () => { stop = null; video.pause(); if (video.readyState) video.currentTime = +from.value; else video.onloadedmetadata = () => { video.currentTime = +from.value; }; };
   // Over a talk, a clip leaves two seconds of the talk after it.
-  const room = () => how.value === 'over' && where.kind === 'here' ? Math.max(1, Math.min(8, rowsNow()[where.n].seconds - where.into - 2)) : 300;
+  const room = () => over() ? Math.max(1, Math.min(8, rowsNow()[here.n].seconds - here.into - 2)) : 300;
   const load = () => { const v = list[pick.value]; if (video.getAttribute('src') !== '/media/' + v.file) video.src = '/media/' + v.file; from.value = v.start; long.value = +Math.min(v.seconds, room()).toFixed(1); seek(); };
+  const placed = () => { $('clipHowPart').hidden = !!change || spot.value !== 'here'; video.muted = !!change || over(); };
   pick.onchange = load;
-  how.onchange = () => { video.muted = how.value === 'over'; if (list.length) long.value = +Math.min(list[pick.value].seconds, room()).toFixed(1); };
+  how.onchange = spot.onchange = () => { placed(); if (over()) long.value = +Math.min(+long.value, room()).toFixed(1); };
   from.onchange = seek;
   video.ontimeupdate = () => { $('clipNow').textContent = video.currentTime.toFixed(1); if (stop != null && video.currentTime >= stop) { stop = null; video.pause(); } };
   $('clipHere').onclick = () => { from.value = video.currentTime.toFixed(1); };
   $('clipTry').onclick = () => { video.currentTime = +from.value; stop = +from.value + +long.value; video.play(); };
   how.value = 'over';
-  video.muted = where.kind !== 'end';
-  $('clipUse').textContent = where.kind === 'over' ? 'Use this clip (free)' : 'Put it in (free)';
+  placed();
+  $('clipUse').textContent = change ? 'Use this clip (free)' : 'Put it in (free)';
   $('clipUse').disabled = $('clipTry').disabled = $('clipHere').disabled = !list.length;
   $('clipUse').onclick = async () => {
-    const v = list[pick.value], clip = {file: v.file, take: v.take || '', start: +from.value, seconds: +long.value, name: v.own ? v.label : v.video}, rows = rowsNow();
-    if (where.kind === 'over') rows[where.n].over = {...clip, at: where.clip.at};
-    else if (where.kind === 'end') rows.push(clip);
-    else if (how.value === 'over') {
-      if (rows[where.n].over) return void ($('clipErr').textContent = 'A clip is shown over this piece already. Cut the film first, or choose “with its own sound”.');
-      rows[where.n].over = {...clip, at: where.into};
-    } else rows.splice(split(rows, where.n, where.into), 0, clip);
-    const done = await edit(rows);
+    const v = list[pick.value], clip = {file: v.file, take: v.take || '', start: +from.value, seconds: +long.value, name: v.own ? v.label : v.label.startsWith('Scene ') ? v.label.replace(/^Scene \d+, /, '') : v.video}, rows = rowsNow();
+    let to;
+    if (change) rows[to = change.n].over = {...clip, at: change.clip.at};
+    else if (over()) {
+      to = putOver(rows, here.n, {...clip, at: here.into});
+      if (to < 0) return void ($('clipErr').textContent = 'Another clip is shown at that moment already. Choose another place, or let the film wait.');
+    } else {
+      const next = blocks[+spot.value + 1];
+      to = spot.value === 'here' ? split(rows, here.n, here.into) : next ? startOf(rows, next) : rows.length;
+      rows.splice(to, 0, clip);
+    }
+    const done = await editAndShow(rows, to);
     if (done === true) box.close(); else $('clipErr').textContent = done || '';
   };
   box.onclose = () => { video.pause(); video.removeAttribute('src'); video.load(); };
@@ -1159,9 +1241,9 @@ async function pickFootage(where) {
     // The clip that is there now, or else a take that is not in the film yet.
     const used = S.timeline.map(x => x.file);
     const unused = list.findIndex(v => v.own && !used.includes(v.file));
-    pick.value = Math.max(0, where.clip ? list.findIndex(v => v.file === where.clip.file) : unused >= 0 ? unused : list.findIndex(v => !v.own));
+    pick.value = Math.max(0, change ? list.findIndex(v => v.file === change.clip.file) : unused >= 0 ? unused : list.findIndex(v => !v.own));
     load();
-    if (where.clip) { from.value = where.clip.start; long.value = where.clip.seconds; seek(); }
+    if (change) { from.value = change.clip.start; long.value = change.clip.seconds; seek(); }
   }
   box.showModal();
 }
@@ -1707,7 +1789,8 @@ function paintPlace(k) {
   e('Post').className = again && y.connected ? '' : 'main';
   e('File').disabled = busy;
   if (k === 'youtube') $('youtubePrivacy').disabled = busy;
-  const wrong = busy ? '' : p.said || (job?.status === 'failed' ? job.error : '') || '';
+  const old = !busy && y.connected && file && staleFilm() ? 'This is the film before your last change on the timeline. ' : '';
+  const wrong = busy ? '' : old + (p.said || (job?.status === 'failed' ? job.error : '') || '');
   if (e('Err').textContent !== wrong) e('Err').replaceChildren(...wrong.split(/(developers\.facebook\.com\/apps|\bfacebook\.com)/).map((x, i) =>
     i % 2 ? el('a', {href: `https://${x.startsWith('f') ? 'www.' : ''}${x}`, target: '_blank', rel: 'noopener', textContent: x}) : x));
   const now = JSON.stringify(y.posts);
@@ -1756,13 +1839,15 @@ function paintSetups() {
 
 function download(id, a, what) {
   $(id).hidden = !a.file || a.mode !== S.mode;
+  $(id).textContent = staleFilm() || a.outdated ? 'Download the older version' : 'Download';
   if (a.file) { $(id).href = '/media/' + a.file; $(id).download = (S.project.title || 'video') + ' ' + what + a.file.slice(a.file.lastIndexOf('.')); }
 }
 function paintFinish(one) {
-  const ready = S.finished, film = asset('film');
+  const ready = S.finished;
   $('finish').hidden = !ready;
+  $('finishNote').className = ready && staleFilm() ? 'err' : 'note';
   $('finishNote').textContent = !ready ? `You can add these when your video is ${one ? 'filmed' : 'joined'}.`
-    : !one && film.outdated ? 'These are made from the joined video above. You changed something since it was joined, so join it again first if you want them on the new version.' : '';
+    : staleFilm() ? (working('film') ? 'Your last change is being put into the film. Until then, everything here shows the film before it.' : 'Everything here shows the film before your last change on the timeline. Press “Join again” there first.') : '';
   if (!ready) return;
   paintPost(); Object.keys(POSTS).forEach(paintPlace);
   const subs = asset('subtitles'), busy = working('subtitles'), mine = subs.file && subs.mode === S.mode;
