@@ -438,6 +438,41 @@ def roots(pr):
     return out
 
 
+# Kinds of places that a scene can name. Two scenes that name different ones are not in the same place.
+SPOTS = {name: re.compile(r"\b(?:%s)\b" % words, re.I) for name, words in {
+    "kitchen": "kitchen", "bedroom": "bedroom|bedside", "living room": "living ?room|sofa|couch", "bathroom": "bathroom|shower", "hall": "hallway|corridor|staircase|stairwell",
+    "bar": "bar|pub|cocktail bar", "cafe": "caf[eé]|coffee ?(?:shop|house)|diner", "restaurant": "restaurant", "office": "office|meeting room|conference room",
+    "shop": "shop|store|boutique|supermarket", "hotel": "hotel|lobby", "gym": "gym", "hospital": "hospital|clinic", "car": "car|taxi|cab", "subway": "subway|metro|train",
+    "park": "park", "street": "street|sidewalk|avenue|crosswalk", "garden": "garden|backyard", "beach": "beach", "roof": "rooftop"}.items()}
+OUTSIDE = {"park", "street", "garden", "beach", "roof"}
+
+
+def spots(pr, s):
+    """The kinds of places that a scene names, outside of what people say."""
+    place = library()["assets"].get(cast(pr)[s["id"]]["place"], {}).get("name") or ""
+    words = re.sub(r'["“][^"”]*["”]', " ", "\n".join([place, s["title"], s["prompt"]]))
+    return {name for name, r in SPOTS.items() if r.search(words)}
+
+
+def elsewhere(pr, a, b):
+    """Whether two scenes are surely in different places."""
+    linked = cast(pr)
+    one, two = linked[a["id"]]["place"], linked[b["id"]]["place"]
+    if one and two:
+        return one != two
+    first, second = spots(pr, a), spots(pr, b)
+    return bool(first and second) and not first & second
+
+
+def told_place(pr, t, n):
+    """Where shot n of a take is, in words that tie it to an earlier shot, for a scene without a place from the library."""
+    s, before = t["scenes"][n - 1], t["scenes"][:n - 1]
+    same = next((i for i, x in enumerate(before, 1) if not elsewhere(pr, x, s)), None)
+    if not same:
+        return ", in another place than the shots before it"
+    return ", in the same place as Shot %d%s" % (same, ", outdoors" if (spots(pr, s) or spots(pr, before[same - 1])) <= OUTSIDE and (spots(pr, s) | spots(pr, before[same - 1])) else "")
+
+
 def is_flashback(scene):
     """The title says so. A flashback is another time and place, so it never shares a take with the scenes around it."""
     return bool(re.search(r"\b(flash-?\s?backs?|memory|memories)\b", scene["title"], re.I)) and not re.search(r"\b(back (at|to|on|in|from)|after)\b", scene["title"], re.I)
@@ -458,10 +493,13 @@ def group_rooms(pr):
 
         def fits_in(g):
             return all(g["wearing"].get(who, x) == x for who, x in now.items())
+
+        def same_spot(g):
+            return here["place"] in g["places"] and not all(elsewhere(pr, x, s) for x in g["scenes"])
         found = last if last and fits_in(last) else next((
-            g for g in reversed(groups) if fits_in(g) and any(who in g["wearing"] for who in now) and here["place"] in g["places"]), None)
+            g for g in reversed(groups) if fits_in(g) and any(who in g["wearing"] for who in now) and same_spot(g)), None)
         if found is None:
-            found = {"id": s["id"], "wearing": {}, "places": set()}
+            found = {"id": s["id"], "wearing": {}, "places": set(), "scenes": []}
         elif found is not last:
             groups.remove(found)
         if found is not last:
@@ -470,6 +508,7 @@ def group_rooms(pr):
             out[s["id"]] = found["id"]
         found["wearing"].update(now)
         found["places"].add(here["place"])
+        found["scenes"].append(s)
     # Only a group with other scenes in between has to be named; neighbours are filmed together anyway.
     ids = [s["id"] for s in pr["project"]["scenes"]]
     apart = set()
@@ -1532,7 +1571,7 @@ def take_prompt(pr, t):
         place = linked[s["id"]]["place"]
         where = ", in %s (%s)" % (items[place]["name"] or "the place", pictures[place]) if place in pictures else ""
         if n > 1 and not place and pr.get("grouped") and s["id"] in roots(pr):
-            where = ", in the same room as Shot 1"
+            where = told_place(pr, t, n) if state.get("places_told") else ", in the same room as Shot 1"
         where += "".join(", with %s (%s)" % (items[k]["name"] or "the thing", pictures[k]) for k in linked[s["id"]]["things"] if k in pictures)
         extra, switched = "", s.get("people", {})
         for who in everybody:
@@ -1557,6 +1596,15 @@ def take_prompt(pr, t):
                      "It is moving from its first moment, not a still picture." % pictures["room"])
     if solo(t["id"]):
         pass
+    elif same_place(pr, t) and pr.get("grouped") and state.get("places_told"):
+        pairs = [(a, b) for i, b in enumerate(t["scenes"]) for a in t["scenes"][:i] if not elsewhere(pr, a, b)]
+        if pairs:
+            outdoors = all((spots(pr, a) | spots(pr, b)) and (spots(pr, a) | spots(pr, b)) <= OUTSIDE for a, b in pairs)
+            known.append("Shots in the same place show one and the same place: %s, the clothes %sof the people do not change between them. Only the camera angle does. "
+                         "Nobody speaks across a cut.%s" % (
+                             "the ground, trees, buildings, weather and light" if outdoors else "its walls, windows, furniture, lamps and light, the objects on the table",
+                             "" if outdoors else "and the seats ",
+                             " The place of Shot 1 is the one in %s in all of its shots, and everybody keeps the place they have there, from left to right." % pictures["opening"] if "opening" in pictures else ""))
     elif same_place(pr, t) and pr.get("grouped"):
         known.append("Shots in the same place show one and the same room: its walls, windows, furniture, lamps and light, the objects on the table, "
                      "the clothes and the seats of the people do not change between them. Only the camera angle does. Nobody speaks across a cut.%s" % (
@@ -2424,9 +2472,14 @@ def make_outfit(owner, key, target):
 # there, so it is told to leave them with a cut, which cut_opening() finds. This is not part of take_prompt(), because
 # it is no reason to call earlier drafts outdated.
 OPENING = ("\nOpening: the very first picture holds the reference pictures side by side. They are material for you, not part of the film. "
-           "Leave them after a quarter of a second with a hard cut straight into Shot 1, where the action is already under way. Do not zoom, "
+           "Their layout has nothing to do with how the film looks. Leave them after a quarter of a second with a hard cut straight into Shot 1, where the action is already under way. Do not zoom, "
            "slide or morph out of them, and never show them, their backgrounds, their borders or a black background again. "
            "Nobody speaks before Shot 1 begins.")
+# The layout of that first picture can stay for the whole take: two pictures above each other, each with its own scene. So every model
+# is told to fill the frame with one picture, and find_halves() looks at what came back.
+FRAMING = ("\nFraming: every moment is one single picture from one camera, and it fills the whole frame. Never a split screen: no two pictures above or "
+           "beside each other, no inset picture, no panels, no collage, no borders, no black bars. People who talk to each other are seen together in "
+           "the same picture, or the film cuts from one full picture to the next full picture.")
 LATEST_START = 8  # seconds that can be cut from the start of a take
 
 
@@ -2596,6 +2649,33 @@ def first_picture(pr, key, prompt, pictures, aspect):
     return made["file"]
 
 
+def look_for_halves(name):
+    """Remembers the seconds in which a take shows two pictures in one frame, so that the page can say so."""
+    try:
+        found = finish.find_halves(ffmpeg_path(), MEDIA / name)
+    except Exception as e:  # the take is there, and only the hint is missing
+        return print("%s was not looked at: %s" % (name, e))
+    with lock:
+        state.setdefault("halves", {})[name] = found
+
+
+def look_at_old_drafts():
+    with lock:
+        names = [v["file"] for pr in state["projects"] for k, a in pr["assets"].items() if k.startswith("draft:") for v in [a] + a.get("versions", [])
+                 if v.get("file") and v.get("mode") == "real" and v["file"] not in state.get("halves", {})]
+    for name in names:
+        if (MEDIA / name).is_file():
+            look_for_halves(name)
+    if names:
+        with lock:
+            save_state()
+
+
+def in_halves(name, begin, end):
+    """Whether most of this piece of a take shows two pictures in one frame."""
+    return sum(max(0, min(end, b) - max(begin, a)) for a, b in state.get("halves", {}).get(name, [])) > (end - begin) / 2
+
+
 def without_pictures(pr, t):
     """take_prompt() for a model that sees only the first picture of the film: the shots, and who is who in words."""
     whole = re.sub(r"(?:,? exactly as in|,? as in|, with the clothes in) @image_\d+", "", take_prompt(pr, t))
@@ -2607,9 +2687,10 @@ def without_pictures(pr, t):
     begin = lines[0] + "\nThe attached picture is the first moment of Shot 1. Keep its people, faces, hair, clothes and room."
     end = "\n" + "\n".join(lines[at:])
     about = "".join("\n%s: %s" % (name, without_clothes(text)) for name, text in who if text.strip())
-    if len(begin + end) > 5000:
+    most = 5000 - len(FRAMING)  # make_draft() adds it
+    if len(begin + end) > most:
         raise Problem("The text of this take is too long for this model. Shorten it, or choose another model.")
-    return begin + (about if len(begin + about + end) <= 5000 else "") + end
+    return begin + (about if len(begin + about + end) <= most else "") + end
 
 
 def make_draft(pr, key, target):
@@ -2638,9 +2719,10 @@ def make_draft(pr, key, target):
         prompt, pictures = short, [first]
     # Only Kling opens a take with the reference pictures side by side.
     result = run(pr, key, service() if model == "kling" else "fal", {
-        "model": model, "prompt": prompt + (OPENING if model == "kling" else ""), "images": [as_base64(MEDIA / f) for f in pictures],
+        "model": model, "prompt": prompt + FRAMING + (OPENING if model == "kling" else ""), "images": [as_base64(MEDIA / f) for f in pictures],
                                       "seconds": seconds, "aspect": aspect})
     download(result["url"], target)
+    look_for_halves(target.name)
     if together:
         with lock:
             pr.setdefault("scene_cuts", {})[target.name] = where_cuts(target.name, together)
@@ -3054,6 +3136,7 @@ def versions(pr, key):
         out.append({"file": v["file"], "at": made_at(v["file"]), "seconds": v.get("seconds") or seconds_of(v["file"]),
                     "scenes": shown, "expires": v.get("expires"), "sharp": made in sharp,
                     "quality": v.get("quality"), "again": bool(v.get("draft_id")), "current": v is a,
+                    "halves": [sid for sid, (p, q) in scene_times(pr, tid, v["file"]).items() if in_halves(v["file"], p, q)] if kind == "draft" else [],
                     "where": {sid: [round(max(0, p - cut_of(pr, v["file"])["sound"]), 2), round(q - cut_of(pr, v["file"])["sound"], 2)]
                               for sid, (p, q) in scene_times(pr, tid, v["file"]).items()} if kind == "draft" else {},
                     "shown": cut_of(pr, v["file"])["file"] or v["file"], "model": v.get("model", "kling") if kind == "draft" else None})
@@ -3615,12 +3698,16 @@ if __name__ == "__main__":
     if not state.get("photos_first"):
         keep_filmed(lambda: state.update(photos_first=True))
         save_state()
+    if not state.get("places_told"):  # until then, every scene of a group was called the same room, also a park
+        keep_filmed(lambda: state.update(places_told=True))
+        save_state()
     add_waiting_videos()
     try:
         find_old_drafts()
     except Problem as e:  # without ffmpeg; the app itself still works
         print(e)
     resume()
+    threading.Thread(target=look_at_old_drafts, daemon=True).start()
     for item in state["projects"]:  # a film that was put together before it was ever joined
         if item.get("edit") is not None and not item["assets"].get("film"):
             join_again(item)

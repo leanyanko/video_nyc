@@ -185,6 +185,39 @@ def likeness(frame, picture):
     return float((match / numpy.sqrt(numpy.maximum(spread, h * w * 25) * max((p * p).sum(), 1))).max())
 
 
+def find_halves(ffmpeg, video):
+    """[[from, to]] in seconds: where a video shows two pictures above or beside each other instead of one. Their border is a straight
+    line across the whole frame that stays where it is, while the edge of a table moves with the camera or has somebody in front of it."""
+    wide, high, out = 96, 640, []
+    for turned in ("", "transpose=1,"):
+        raw = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(video), "-an", "-vf", "fps=1,%sscale=%d:%d:flags=area,format=gray" % (turned, wide, high),
+                              "-f", "rawvideo", "-"], stdin=subprocess.DEVNULL, capture_output=True).stdout
+        if not raw:
+            raise Problem("The video cannot be read.")
+        size, middle, lines = wide * high, range(high * 3 // 10, high * 7 // 10), []
+        for i in range(0, len(raw) - size + 1, size):
+            rows = [raw[i + y * wide:i + (y + 1) * wide] for y in range(high)]
+            lines.append({y for y in middle if sum(abs(a - b) > 10 for a, b in zip(rows[y], rows[y + 3])) >= 0.85 * wide})
+        least = max(3, min(8, round(0.8 * len(lines))))
+        for y in middle:
+            begin = None
+            for n in range(len(lines) + 1):
+                there = n < len(lines) and lines[n] & {y - 1, y, y + 1}
+                if there and begin is None:
+                    begin = n
+                if not there and begin is not None:
+                    if n - begin >= least:
+                        out.append([begin, n])
+                    begin = None
+    joined = []
+    for begin, end in sorted(out):
+        if joined and begin <= joined[-1][1]:
+            joined[-1][1] = max(end, joined[-1][1])
+        else:
+            joined.append([begin, end])
+    return joined
+
+
 def find_action(ffmpeg, video, pictures, longest=4):
     """When the reference pictures are gone and the film begins, in seconds. The model films on from one picture that
     holds all reference pictures side by side, so many takes start with it: some leave it with a cut, others move out of it.
