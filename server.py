@@ -273,6 +273,7 @@ def set_project(pr, project):
             recall(pr)
     if pr.get("edit") is not None:  # new scenes are in the film at once, after the scene before them in the script
         place_new(pr, [s["id"] for s in pr["project"]["scenes"] if s["id"] not in known])
+    number_post(pr)
     pr["rev"] += 1
 
 
@@ -3192,6 +3193,61 @@ def clean_post(post):
     return {k: str(post.get(k) or "")[:2 * limit] for k, limit in finish.POST_LIMITS.items()}
 
 
+NUMBERED = re.compile(r"^\s*(?:season\s*(\d+)(?:\W{0,4}episode\s*(\d+))?|s(\d+)\s*[,.:]?\s*e(\d+))\b\s*[—–:.,|-]*\s*", re.I)
+
+
+def numbers_of(title):
+    """(season, episode) from the beginning of a name such as "Season 2, Episode 3 — The Walk". The episode can be None."""
+    m = NUMBERED.match(title)
+    return (int(m[1] or m[3]), int(m[2] or m[4]) if m[2] or m[4] else None) if m else None
+
+
+def labels(numbers):
+    """The long form for a description, the short one for a title."""
+    season, episode = numbers
+    return ("Season %d" % season, "S%d" % season) if episode is None else ("Season %d, Episode %d" % (season, episode), "S%d E%d" % (season, episode))
+
+
+def number_title(pr, title, new=True):
+    """Once the videos of a series are numbered by season, a new script without a season in its name gets the next number."""
+    if numbers_of(title):
+        return title
+    now, rows = None if new else numbers_of(pr["project"]["title"]), [numbers_of(x["project"]["title"]) for x in state["projects"] if x is not pr and x["series"] == pr["series"] and not x.get("removed")]
+    last = max([x for x in rows if x and x[1]], default=None)
+    if not last and not (now and now[1]):
+        return title
+    own = re.match(r"\s*episode\b\s*(\d+)?\s*[—–:.,|-]*\s*", title, re.I)
+    season, episode = now if now and now[1] else (last[0], int(own[1]) if own and own[1] else last[1] + 1)
+    rest = title[own.end():] if own else title
+    return (labels((season, episode))[0] + (" — " + rest if rest else ""))[:120]
+
+
+def number_post(pr, again=False):
+    """Puts the season and the episode from the name of the video into the texts for posting: into both descriptions, on a line of their own
+    before the hashtags, and at the end of the YouTube title. If the name changes, they change too. What the person takes out stays out."""
+    numbers, post = numbers_of(pr["project"]["title"]), pr.get("post") or {}
+    if not numbers or not any(post.values()) or (pr.get("numbered") == list(numbers) and not again):
+        return
+    old, new, post = labels(pr["numbered"]) if pr.get("numbered") else ("", ""), labels(numbers), dict(post)
+    has = lambda text, label: bool(label) and re.search(r"\b%s\b(?!, Episode)" % re.escape(label), text, re.I)
+    for k in ("instagram", "description", "title"):
+        text, was, label = post.get(k) or "", old[k == "title"], new[k == "title"]
+        if not text or has(text, label):
+            continue
+        if has(text, was):
+            text = re.sub(r"\b%s\b(?!, Episode)" % re.escape(was), label, text, flags=re.I)
+        elif pr.get("numbered") and not again:
+            continue
+        elif k == "title":
+            text = text.rstrip() + " | " + label
+        else:
+            body, tags = re.fullmatch(r"(.*?)((?:\s*(?<!\w)#\w+)*\s*)", text, re.S).groups()
+            text = body.rstrip() + "\n\n" + label + ("\n\n" + tags.strip() if tags.strip() else "")
+        if len(text) <= finish.POST_LIMITS[k]:
+            post[k] = text
+    pr["post"], pr["numbered"] = post, list(numbers)
+
+
 def make_post(pr, key, target):
     _, script, spoken = story(pr)
     new = clean_post(finish.write_post(read_key("anthropic"), script, spoken, pr.get("cover", {}).get("text")))
@@ -3199,6 +3255,7 @@ def make_post(pr, key, target):
         if any(pr.get("post", {}).values()):
             pr["old_post"] = pr["post"]  # it may hold the person's own words
         pr["post"] = new
+        number_post(pr, again=True)
 
 
 # ---------- earlier versions ----------
@@ -3548,7 +3605,7 @@ def use_scenario(pr, text, new):
             pr.pop("shows", None)
         length = sum(s["seconds"] for s in found["scenes"])
         set_project(pr, dict(pr["project"], scenes=found["scenes"], length=length, split="auto", aspect=found["aspect"],
-                             caption=found["caption"], title=found["title"] or ("New scenario" if new else pr["project"]["title"])))
+                             caption=found["caption"], title=number_title(pr, found["title"] or ("New scenario" if new else pr["project"]["title"]), new)))
         save_state()
     return pr
 
@@ -3823,6 +3880,7 @@ class Handler(BaseHTTPRequestHandler):
                 with lock:
                     if body.get("back"):
                         pr["post"], pr["old_post"] = pr.get("old_post", {}), pr.get("post", {})
+                        number_post(pr, again=True)
                     else:
                         pr["post"] = clean_post(body)
                     save_state()
@@ -3903,6 +3961,8 @@ if __name__ == "__main__":
     with lock:  # in earlier versions, scenes that were not filmed yet stayed in the timeline as they were first put together
         for item in state["projects"]:
             replan(item)
+            if not item.get("published"):
+                number_post(item)
         save_state()
     add_waiting_videos()
     try:

@@ -544,7 +544,7 @@ def write_post(key, script, spoken, cover):
         "say plainly what happens and who it is for, using the one or two main search words that are also in the title, then one or two more "
         "sentences about the story. 2 or 3 hashtags. 8 to 12 tags: phrases people would type, including common other "
         "spellings of the main words.\n\n"
-        "Say only what the script and the spoken words support. Don't give away the ending, invent links, names or later episodes, "
+        "Leave out the numbers of the season and the episode, because they are added afterwards. Say only what the script and the spoken words support. Don't give away the ending, invent links, names or later episodes, "
         "or say that the video is a true story. The script may have scenes that turned out differently, so stay with the main events."
         % (script, spoken or "(not transcribed)", cover or "(none)")), POST)
     insta, tube = got["instagram"], got["youtube"]
