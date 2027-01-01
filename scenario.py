@@ -125,6 +125,18 @@ def mentions(name, text):
     return bool(name.strip()) and bool(re.search(r"(?<!\w)%s(?!\w)" % re.escape(name.strip()), text, re.I))
 
 
+ANIMAL = re.compile(r"\b(dog|puppy|cat|kitten|retriever|labrador|terrier|shepherd|bulldog|poodle|spaniel|corgi|husky|dachshund|beagle|collie|hound|greyhound|"
+                    r"pug|chihuahua|mutt|doodle|goldendoodle|labradoodle|schnauzer|rottweiler|dalmatian|tabby|shorthair|rabbit|bunny|parrot|parakeet|bird|horse|pony|hamster|"
+                    r"guinea pig|ferret|turtle|pig|goat|duck|chicken)\b", re.I)
+
+
+def animals(text):
+    """[(name, look)] of animals that the text introduces, as in: Rex, a grey terrier with a blue collar."""
+    told = re.sub(r'["“][^"”\n]*["”]', "", text)
+    found = {n: look for n, look in re.findall(r"\b([A-Z][\w'’]+), (an? [^.,;:!?\n]{3,120})", told) if ANIMAL.search(look)}
+    return [(n, look[0].upper() + look[1:] + ".") for n, look in found.items()]
+
+
 PEOPLE = {
     "type": "object", "additionalProperties": False, "required": ["people"],
     "properties": {"people": {"type": "array", "items": {
@@ -143,7 +155,7 @@ def people_with_claude(key, scenes, known, lead):
         "List every other person who is seen on screen and matters to the story, whether or not they speak. Use the name "
         "the scenes use, or the role if there is no name, such as: the landlord. Leave out the main character, also when "
         "the scenes call them she, he, her or him, and leave out known people, passers-by, crowds, and people who are only "
-        "talked about or heard on the phone. For each, describe how they look for a casting picture: age, hair, build and clothes. Keep "
+        "talked about or heard on the phone. An animal with a part in the story counts as a person: describe its breed, size, fur, colors, markings and collar. For each person, describe how they look for a casting picture: age, hair, build and clothes. Keep "
         "to what the scenes say and choose the rest so that it suits the story. The list may be empty."
         % (text[:30000], lead or "(not described)", ", ".join(known) or "(nobody)")), PEOPLE)
     return [{"name": p["name"].strip()[:60], "about": p["look"].strip()[:1000]} for p in got["people"][:12] if mentions(p["name"], text)]

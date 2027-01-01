@@ -115,8 +115,11 @@ keeps the main character, the look and the shape of the one you have open. "Some
 - **Recap.** "Begin with a recap" under "Start from the last picture of" plays the last seconds of the previous video first, for free. The picture
   for the model still goes to the first scene that is filmed.
 - **One room, one take.** Scenes in the same room are filmed in one go, also when a flashback comes between them. A scene with "flashback"
-  in its title, or one that you set to "Filmed on its own", is filmed apart, and the app cuts it in at the right place. "Filmed with the others"
-  takes it back into their take.
+  in its title is filmed apart, and the app cuts it in at the right place. You can decide this yourself: every scene shows what is "Filmed in
+  one take" with it. Tick a scene to film it in that take, or untick it to film it on its own, also after filming. The film keeps what is
+  there until the new take is filmed.
+- **Animals.** A scenario that introduces an animal, such as "Rex, a grey terrier", leads to the same question as a new person. With a
+  picture it stays the same animal in every take.
 - **Flashbacks and other cuts.** The timeline shows the pieces of the film in order, and below it is everything that was filmed for the
   video, older takes too. Stop the film at a moment and press "Put a clip in here". The talk can go on while the clip is seen, or the film
   waits and the clip plays with its own sound. Pieces can be moved, shortened, divided and taken out. All of it is free and can be undone,

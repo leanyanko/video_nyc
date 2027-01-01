@@ -96,7 +96,7 @@ dialog::backdrop{background:#0008}
 .deskButtons{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.deskButtons button,.deskButtons .button{padding:6px 10px;font-size:14px}
 summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weight:600;margin-bottom:8px}.takeBox>summary::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--c);margin:0 8px 0 4px;vertical-align:-1px}
 .whoIs>summary{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center;list-style:none;margin-bottom:6px}.whoIs>summary::-webkit-details-marker{display:none}.whoIs .p{display:flex;gap:6px;align-items:center}.whoIs .p img{width:34px;height:34px;border-radius:50%;object-fit:cover;object-position:top}.whoIs .edit{text-decoration:underline;font-size:14px;color:var(--soft)}
-.maker{font-weight:600}.by{align-items:end}.by button{margin-bottom:12px}.way{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;margin-bottom:12px}.take .way button{margin:0;border:0;border-radius:0;padding:7px 14px;color:var(--soft)}.take .way button[aria-pressed=true]{background:var(--taxi);color:#1c2420;font-weight:600}
+.maker{font-weight:600}.by{align-items:end}.by button{margin-bottom:12px}.with{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}.with b{flex-basis:100%;font-weight:600}.take .with button{margin:0;padding:5px 10px;text-align:left;font-size:14px;border-left:5px solid var(--c)}.take .with button[aria-pressed=true]{background:var(--taxi);color:#1c2420;font-weight:600}.with small{display:block;font-weight:400;opacity:.8}
 .desk.filmed .panel{display:flex;flex-direction:column}.desk.filmed #pieces{order:-1}.desk.filmed .piece{border:0;padding:0 0 14px}
 #footage{margin-top:28px}.again{margin-bottom:4px}.shots{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0 12px}.shots:empty{display:none}.shot small.err{color:var(--bad);margin:0;font-size:14px}.shot{width:112px;font-size:14px}.shot video,.shot .coming{display:block;width:112px;aspect-ratio:9/16;object-fit:cover;border-radius:6px;background:var(--line);cursor:pointer;margin-bottom:4px}.shot .coming{display:grid;place-items:center;cursor:default;color:var(--soft)}.shot.now video{outline:3px solid var(--taxi)}.shot small{display:block;color:var(--soft)}.shot button{margin:0 0 4px!important;padding:4px 8px;font-size:14px}.photoRow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:8px 0}.photoRow b{min-width:80px;font-weight:600}.photos{align-items:center;gap:8px;margin:0 0 4px}.photos img{object-position:50% 20%;display:block}.photos span button{position:absolute;top:-7px;right:-7px;margin:0!important;padding:0;width:22px;height:22px;line-height:1;border-radius:50%}.angles.photos .plus{position:static;margin:0;width:auto;height:auto;padding:5px 10px;border-radius:7px;line-height:1.4}.who .photos{flex-basis:100%}.who .photos img{width:56px;height:56px}.desk:not(.filmed) .again{grid-column:1/-1;order:-1}.takeBox .frame:not(:has(video)){aspect-ratio:auto;height:64px;padding:0 10px}
 @media(max-width:760px){.posts{grid-template-columns:1fr}.pair{grid-template-columns:1fr}.pair .frame{max-width:240px}.heroGrid{grid-template-columns:110px 1fr;gap:14px}.setup{grid-template-columns:1fr}.take,.desk.filmed{grid-template-columns:minmax(0,1fr)}.desk.filmed #cutting{max-width:280px}.take .frame{max-width:240px}}
@@ -349,7 +349,7 @@ function open(j) {
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'posting', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes', 'opening', 'models', 'longest', 'roots', 'apart', 'edited', 'footage', 'timeline']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'posting', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes', 'opening', 'models', 'longest', 'roots', 'apart', 'why_not', 'edited', 'footage', 'timeline']) S[k] = j[k];
   if (!endTimer && !endSaving) { S.ending = j.ending; S.ending_text = j.ending_text; S.all_series = j.all_series; }
   if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
     && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
@@ -482,16 +482,17 @@ function buildScenes() {
         el('div', {className: 'row'},
           el('label', {className: 'grow'}, `Scene ${i + 1}`, bind(el('input', {value: s.title}), 'title', e => e.value)),
           el('label', {}, 'Length', bind(len, 'seconds', e => +e.value))),
-        ...(all.length > 1 ? [el('div', {className: 'way', role: 'group', ariaLabel: 'How this scene is filmed'}, ...[[false, 'Filmed with the others'], [true, 'Filmed on its own']].map(([alone, text]) => {
-          const single = t.scenes.length === 1, b = el('button', {textContent: text, disabled: !alone && single && !S.apart.includes(s.id), title: !alone && single && !S.apart.includes(s.id) ? 'It can’t be, because somebody wears other clothes here or the take would be too long.' : alone ? 'For a flashback or another place. The scenes around it stay one take.' : 'In one take with the scenes of the same room.', onclick: async () => {
-            if (alone === (single || S.apart.includes(s.id))) return;
-            if (timer) save();
-            await saving;
-            try { open(await post('/api/together', {scene: s.id, alone})); } catch (e) { show(e); }
-          }});
-          b.setAttribute('aria-pressed', alone === (single || S.apart.includes(s.id)));
-          return b;
-        }))] : []),
+        ...(all.length > 1 ? [el('div', {className: 'with', role: 'group', ariaLabel: 'Scenes filmed in one take with this one'},
+          el('b', {textContent: `Filmed in one take: ${t.seconds} of ${S.longest} s`}), ...all.map(x => {
+            const on = t.scenes.includes(x), why = on ? '' : S.why_not[t.id]?.[x.id] || '', self = x === s;
+            const b = el('button', {disabled: !!why || (self && t.scenes.length === 1), title: why ? '' : self ? 'Film this scene on its own' : on ? `Film “${x.title}” on its own` : `Film “${x.title}” in this take`, onclick: async () => {
+              if (timer) save();
+              await saving;
+              try { open(await post('/api/together', {scene: x.id, take: on ? '' : t.id})); } catch (e) { show(e); }
+            }}, `${on ? '✓ ' : ''}${x.title || 'Untitled'}`, el('small', {textContent: why || x.seconds + ' s'}));
+            b.style.setProperty('--c', colorOf(list.find(y => y.scenes.includes(x)).id)); b.setAttribute('aria-pressed', on);
+            return b;
+          }))] : []),
         el('div', {className: 'row by'}, el('label', {className: 'grow'}, 'Who films this scene', bind(el('select', {id: 'mo-' + s.id}), 'model', e => e.value)),
           el('button', {id: 'so-' + s.id, onclick: () => make('draft', ['solo' + s.id])})),
         el('p', {className: 'note', id: 'mn-' + s.id}), el('p', {className: 'err', id: 'me-' + s.id}),
@@ -1383,7 +1384,7 @@ function paintQuestions() {
   $('questions').dataset.now = now;
   const typed = Object.fromEntries([...$('questions').querySelectorAll('[data-who]')].map(e => [e.dataset.who, e.value]));
   $('questions').replaceChildren(...S.questions.map(q => {
-    const who = S.id + q.name, field = el(q.lead ? 'input' : 'textarea', q.lead ? {maxLength: 60, placeholder: 'Main character'} : {rows: 3, maxLength: 1000, placeholder: 'Age, hair, build, clothes'});
+    const who = S.id + q.name, field = el(q.lead ? 'input' : 'textarea', q.lead ? {maxLength: 60, placeholder: 'Main character'} : {rows: 3, maxLength: 1000, placeholder: 'Age, hair, build, clothes. For an animal: breed, color, markings, collar'});
     field.dataset.who = who;
     field.value = typed[who] ?? q.about ?? '';
     const button = (textContent, onclick, className = '') => el('button', {textContent, onclick, className});
