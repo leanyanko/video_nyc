@@ -251,7 +251,7 @@ def new_project(source=None, copy=True, series=None):
     if source:
         pr.update({k: json.loads(json.dumps(source[k])) for k in ("lead", "lead_names", "lead_text") if k in source})
         if copy:
-            pr.update({k: json.loads(json.dumps(source[k])) for k in ("cover", "found", "not_people", "ending", "outfits", "opening", "recap") if k in source})
+            pr.update({k: json.loads(json.dumps(source[k])) for k in ("cover", "found", "not_people", "ending", "outfits", "opening", "recap", "direct") if k in source})
     settle(pr)
     state["projects"].append(pr)
     return pr
@@ -1766,6 +1766,33 @@ def main_character(pr, pictures, wears=None):
     return "Main character: the person in @image_1, with the same face, hair and clothes in every shot. " + p["character"]
 
 
+def actors(pr):
+    """{name in small letters: who} of everybody the directions for acting can be about."""
+    words, items = "\n".join(s["title"] + "\n" + s["prompt"] for s in pr["project"]["scenes"]), library()["assets"]
+    out = {n.title(): None for n in scenario.speakers(words)}
+    out.update({f["name"]: None for f in pr.get("found", []) if f.get("name")})
+    out.update({items[k]["name"]: k for c in cast(pr).values() for k in c["people"] if items[k].get("name")})
+    out.update({n: "lead" for n in lead_names(pr) + ["Main character"]})
+    return {n.lower(): (n, who) for n, who in out.items()}
+
+
+def acting(pr, t, words):
+    """The directions for the people of this take, for its order. The director's note itself is never sent to a video model."""
+    told = (pr.get("direct") or {}).get("acting", "").strip()
+    if not told:
+        return []
+    known, linked, lines = actors(pr), cast(pr), []
+    for line in (x.strip(" -•*") for x in told.split("\n")):
+        name = line.partition(":")[0].strip().lower()
+        if ":" in line and name in known:
+            who = known[name][1]
+            if not scenario.mentions(name, words) and not (who and any(who in linked[s["id"]]["present"] for s in t["scenes"])):
+                continue
+        if line:
+            lines.append("- " + line)
+    return ["Acting, only for faces, voices, pauses and body language. It adds no spoken words and changes nothing about how anybody looks:"] + lines if lines else []
+
+
 def take_prompt(pr, t):
     p, at, shots = pr["project"], 0, []
     items, linked = library()["assets"], cast(pr)
@@ -1873,7 +1900,7 @@ def take_prompt(pr, t):
         in_several(pr, "lead", wearing["lead"], pictures, p["character"], "Main character") if len(wearing["lead"]) > 1
         else main_character(pr, pictures, *wearing["lead"]) if wearing["lead"] else "The main character is not seen in this film.%s"
         % (" The person in @image_1 is the main character." if ("lead", None) in pictures else ""),
-    ] + known + shots + ["Look: " + p["look"],
+    ] + known + shots + acting(pr, t, words) + ["Look: " + p["look"],
                          "Audio: natural sound, and only %s. No subtitles, no captions, no on-screen text." % spoken])
 
 
@@ -2028,7 +2055,7 @@ def view(pr):
                           "outfits": [dict({k: a.get(k) for k in ("about", "status", "error", "file", "ok", "hidden")}, key=key, ready=has_picture(a), scenes=key in used[who],
                                            now=same_clothes(a["about"], pr["project"]["clothes"].get(who, "")))
                                       for key, a in outfits(pr, who, used[who]).items()]} for who in people}
-        return {"opening": pr.get("opening") and dict(pr["opening"], recap=(pr.get("recap") or {}).get("asked", 0)), "wardrobe": wardrobe, "library": items, "most_angles": MOST_ANGLES, "all_series": [dict(x, ending=x.get("ending", ENDING)) for x in state["series"]],
+        return {"direct": pr.get("direct"), "last_note": last_note(pr), "opening": pr.get("opening") and dict(pr["opening"], recap=(pr.get("recap") or {}).get("asked", 0)), "wardrobe": wardrobe, "library": items, "most_angles": MOST_ANGLES, "all_series": [dict(x, ending=x.get("ending", ENDING)) for x in state["series"]],
                 "ending": dict({"use": "series", "text": ""}, **pr.get("ending", {})), "ending_text": ending_text(pr),
                 "series": pr["series"],
                 "lead": pr.get("lead") if pr.get("lead") in library()["assets"] else "", "questions": questions(pr),
@@ -2049,9 +2076,24 @@ def view(pr):
 # ---------- posting to YouTube and Instagram ----------
 
 PARCELS = DATA / "posting"  # copies of what is being uploaded, because the originals can be made again meanwhile
-accounts = {"youtube": youtube.Account(lambda: read_key("youtube"), lambda text: write_key("youtube", text)),
-            "instagram": instagram.Account(lambda: read_key("instagram"), lambda text: write_key("instagram", text))}
+accounts = {}  # (place, series) -> Account; see account()
+
+
 PLACE_NAMES = {"youtube": "YouTube", "instagram": "Instagram"}
+ACCOUNTS = {"youtube": youtube.Account, "instagram": instagram.Account}
+
+
+def account(series, where):
+    """Each series posts to its own account. The sign-in of the first one, state["home"], is in data/key-youtube, those of the others
+    in data/key-youtube-<series>."""
+    with lock:
+        if (where, series) not in accounts:
+            name = where if series == state["home"] else "%s-%s" % (where, series)
+            accounts[where, series] = ACCOUNTS[where](lambda: read_key(name), lambda text: write_key(name, text),
+                                                      lambda: [(x["title"], account(x["id"], where)) for x in state["series"] if x["id"] != series])
+        return accounts[where, series]
+
+
 looking = {}  # id of a video on YouTube -> when the app last asked about it
 
 
@@ -2075,18 +2117,13 @@ def video_size(name):  # a file never changes under the same name
     return picture_size(MEDIA / name)
 
 
-def posted_by_others(pr, where):
-    """The names of the other series that were posted to this account, as long as the series of this video never was."""
-    there = {x["series"] for x in state["projects"] if x.get(where, {}).get("posts")}
-    return [] if pr["series"] in there else [x["title"] for x in state["series"] if x["id"] in there]
-
-
 def post_view(pr):
     out = {}
-    for where, account in accounts.items():
+    for where in PLACE_NAMES:
+        mine = account(pr["series"], where)
         job = pr.get(where, {}).get("job")
-        out[where] = dict(account.shown(), posts=pr.get(where, {}).get("posts", []),
-                          job=job and {k: job.get(k) for k in ("status", "error", "sent", "size", "step")}, only=posted_by_others(pr, where))
+        out[where] = dict(mine.shown(), posts=pr.get(where, {}).get("posts", []),
+                          job=job and {k: job.get(k) for k in ("status", "error", "sent", "size", "step")}, others=[{"series": name, "channel": o.shown()["channel"]} for name, o in mine.others() if o.shown()["connected"]])
     return dict(out, privacy=state.get("youtube_privacy", "private"), files=postable(pr))
 
 
@@ -2097,7 +2134,7 @@ def start_post(pr, where, body):
         old = y.get("job")
         if old and old["status"] == "working":
             raise Problem("This video is being uploaded already.")
-        if not accounts[where].shown()["connected"]:
+        if not account(pr["series"], where).shown()["connected"]:
             raise Problem("Connect %s first." % PLACE_NAMES[where])
         if body.get("file") not in [x["file"] for x in postable(pr)]:
             raise Problem("This version was made again meanwhile. Look at the new one, then post it.")
@@ -2121,7 +2158,7 @@ def start_post(pr, where, body):
             if len(made) > finish.POST_LIMITS["instagram"]:
                 raise Problem("The caption is too long for Instagram.")
         cover = pr["assets"].get("cover", {})
-        if old and old["file"] == body["file"] and old["body"] == made and old.get("address") and (PARCELS / old["video"]).is_file():
+        if old and old["file"] == body["file"] and old["body"] == made and old.get("address") and "processing failed" not in str(old.get("error")) and (PARCELS / old["video"]).is_file():
             y["job"] = dict(old, status="working", error=None)  # goes on where it stopped
         else:
             PARCELS.mkdir(exist_ok=True)
@@ -2161,14 +2198,14 @@ def posted(pr, where, job, item):
         drop_parcel(job["video"])
 
 
-def arrived_before(where, before):
+def arrived_before(pr, where, before):
     """An earlier upload stopped halfway. If it did get through after all, this returns what is there, so that it is not posted twice."""
     try:
         if where == "youtube":
-            video, _ = youtube.arrived(accounts[where], before["address"], before["size"])
+            video, _ = youtube.arrived(account(pr["series"], where), before["address"], before["size"])
             return video if video and video.get("id") else None
-        if instagram.state_of(accounts[where], before["address"]).get("status_code") == "PUBLISHED":
-            return instagram.find(accounts[where], "", before["body"], before["began"])
+        if instagram.state_of(account(pr["series"], where), before["address"]).get("status_code") == "PUBLISHED":
+            return instagram.find(account(pr["series"], where), "", before["body"], before["began"])
     except youtube.Refused as e:
         if e.lost or e.gone or e.blocked:
             raise
@@ -2194,13 +2231,13 @@ def for_instagram(source, cover, target):
     ffmpeg("-i", source, "-loop", 1, "-framerate", rate, "-t", "%.4f" % picture, "-i", cover, "-filter_complex",
            "[0:v]fps=%s,setsar=1,format=yuv420p[a];[1:v]scale=%d:%d,setsar=1,format=yuv420p[b];[a][b]concat=n=2:v=1[v]" % (rate, w, h)
            + (";[0:a]apad[s]" if sound else ""), "-map", "[v]", *(["-map", "[s]"] + sound if sound else []), "-t", "%.3f" % (length + picture),
-           "-c:v", "libx264", "-preset", "fast", "-crf", 17, "-force_key_frames", "%.3f" % length, "-movflags", "+faststart", target)
+           "-c:v", "libx264", "-preset", "fast", "-crf", 17, "-g", int(rate * 2), "-force_key_frames", "%.3f" % length, "-movflags", "+faststart", target)
     return int((length + picture / 2) * 1000)
 
 
-def deliver(where, job):
+def deliver(pr, where, job):
     """Takes a video to its platform and returns {"id", "link"} of the post."""
-    account, video, told = accounts[where], PARCELS / job["video"], lambda n: job.update(sent=n)
+    mine, video, told = account(pr["series"], where), PARCELS / job["video"], lambda n: job.update(sent=n)
 
     def note(**news):
         with lock:
@@ -2208,21 +2245,32 @@ def deliver(where, job):
             save_state()
     if where == "youtube":
         if not job.get("address"):
-            note(address=youtube.begin_upload(account, job["body"], job["size"]))
-        return youtube.send(account, job["address"], video, told)
+            note(address=youtube.begin_upload(mine, job["body"], job["size"]))
+        return youtube.send(mine, job["address"], video, told)
     if not job.get("made"):
         note(step="Getting it ready…")
         new = video.with_suffix(".new.mp4")
         moment = for_instagram(video, video.with_suffix(".jpg"), new)
         new.replace(video)
         note(made=True, moment=moment, size=video.stat().st_size, step=None)
-    if not job.get("address"):
-        note(address=instagram.begin(account, job["body"], job["moment"] or 0), sent=0)
+    for left in (2, 1, 0):  # nothing can be seen on Instagram before publish(), so a video can be announced and sent again
+        if not job.get("address"):
+            note(address=instagram.begin(mine, job["body"], job["moment"] or 0), sent=0)
+        try:
+            now = instagram.send(mine, job["address"], video, told)
+            break
+        except youtube.Refused as e:
+            print("Instagram, sending:", e)
+            if not left or not (e.unprocessed or e.code == 410):
+                if e.unprocessed:
+                    note(address=None)
+                raise
+            note(address=None, sent=0)
     media = ""
-    if instagram.send(account, job["address"], video, told) != "PUBLISHED":
+    if now != "PUBLISHED":
         note(step="Publishing…")
-        media = instagram.publish(account, job["address"])
-    return instagram.find(account, media, job["body"], job["began"])
+        media = instagram.publish(mine, job["address"])
+    return instagram.find(mine, media, job["body"], job["began"])
 
 
 def upload(pr, where):
@@ -2230,7 +2278,7 @@ def upload(pr, where):
     try:
         before = job.get("before")
         if before:
-            there = arrived_before(where, before)
+            there = arrived_before(pr, where, before)
             if there:
                 posted(pr, where, before, there)
                 drop_parcel(job["video"])
@@ -2238,7 +2286,7 @@ def upload(pr, where):
             with lock:
                 job["before"] = None
             drop_parcel(before["video"])
-        posted(pr, where, job, deliver(where, job))
+        posted(pr, where, job, deliver(pr, where, job))
         with lock:
             pr[where]["job"] = None
             save_state()
@@ -2266,7 +2314,7 @@ def look_at_youtube(pr):
             looking[x["id"]] = time.time() + (3600 if x.get("cover") == "waiting" else 0)  # one worker for each cover
         try:
             for wait in [2, 5, 10, 20] + [30] * 60:
-                now = youtube.look(accounts["youtube"], x["id"])
+                now = youtube.look(account(pr["series"], "youtube"), x["id"])
                 with lock:
                     if now is None and time.time() - x["at"] > 600:
                         x["gone"] = True
@@ -2279,7 +2327,7 @@ def look_at_youtube(pr):
                 if x.get("cover") != "waiting" or x.get("gone"):
                     break
                 if now and now["processing"] in ("succeeded", "failed", "terminated"):
-                    send_cover(x)
+                    send_cover(pr, x)
                     break
                 time.sleep(wait / (20 if youtube.STAND_IN else 1))
         except youtube.Refused as e:
@@ -2290,10 +2338,10 @@ def look_at_youtube(pr):
             looking[x["id"]] = time.time()
 
 
-def send_cover(x):
+def send_cover(pr, x):
     picture = PARCELS / x["picture"]
     try:
-        youtube.set_cover(accounts["youtube"], x["id"], picture.read_bytes())
+        youtube.set_cover(account(pr["series"], "youtube"), x["id"], picture.read_bytes())
         result = "sent"
     except youtube.Refused as e:
         if e.lost or e.gone:
@@ -2308,7 +2356,7 @@ def send_cover(x):
 
 
 def after_restart(pr):
-    for where in accounts:
+    for where in PLACE_NAMES:
         job = pr.get(where, {}).get("job")
         if job and job["status"] == "working":
             job.update(status="failed", step=None, error="The app was closed during the upload. Press the button again, and it goes on where it stopped.")
@@ -3286,6 +3334,43 @@ def make_post(pr, key, target):
         number_post(pr, again=True)
 
 
+# ---------- the director's note ----------
+# pr["direct"] = {"note": what only the person and Claude know, "acting": what the actors show, sent to the video model; see acting(),
+# "for": the note that the acting was written for}
+
+def make_acting(pr, key, target):
+    with lock:
+        note, now = pr["direct"]["note"], pr["direct"].get("acting", "")
+        scenes, names = [dict(s) for s in pr["project"]["scenes"]], [n for n, _ in actors(pr).values()]
+    told = scenario.acting_with_claude(read_key("anthropic"), note, scenes, names, now)
+    with lock:
+        if pr.get("direct", {}).get("note") == note and pr["direct"].get("acting", "") == now:  # not if the person wrote something meanwhile
+            pr["direct"].update({"acting": told, "for": note})
+
+
+def direct(pr, body):
+    """{"note"}, {"acting"}, or {"again": True} to have the acting written anew."""
+    d = pr.setdefault("direct", {"note": "", "acting": "", "for": ""})
+    before = d["note"]
+    if "note" in body:
+        d["note"] = str(body["note"] or "").strip()[:4000]
+        if not d["note"]:
+            del pr["direct"]
+            pr["assets"].pop("acting", None)
+            return
+    if "acting" in body:
+        d.update({"acting": str(body["acting"] or "").strip()[:4000], "for": d["note"]})
+    elif read_key("anthropic") and (body.get("again") or d["note"] != before):
+        pr["assets"].pop("acting", None)  # the answer to an earlier note is not waited for
+        start(pr, "acting", [])
+
+
+def last_note(pr):
+    """The note of the video before this one in the series, which often still holds."""
+    row = [x for x in in_list() if x["series"] == pr["series"]]
+    return next((x["direct"]["note"] for x in reversed(row[:row.index(pr)] if pr in row else []) if x.get("direct")), "")
+
+
 # ---------- earlier versions ----------
 # A new draft, 1080p take or joined film does not replace the last one: that moves to the asset's "versions".
 
@@ -3446,8 +3531,8 @@ def find_old_drafts():
 
 MAKERS = {"character": (make_character, "jpg"), "person": (make_person, "jpg"), "outfit": (make_outfit, "jpg"), "draft": (make_draft, "mp4"),
           "final": (make_final, "mp4"), "film": (make_film, "mp4"),
-          "subtitles": (make_subtitles, "mp4"), "ending": (make_ending, "mp4"), "ideas": (make_ideas, None), "post": (make_post, None)}
-WHOLE = ("character", "film", "subtitles", "ending", "ideas", "post")  # made once for a video, not once for each part
+          "subtitles": (make_subtitles, "mp4"), "ending": (make_ending, "mp4"), "ideas": (make_ideas, None), "post": (make_post, None), "acting": (make_acting, None)}
+WHOLE = ("character", "film", "subtitles", "ending", "ideas", "post", "acting")  # made once for a video, not once for each part
 
 
 def work(pr, key):
@@ -3646,8 +3731,12 @@ def use_scenario(pr, text, new, series=None):
             pr.pop("by_hand", None)
             pr.pop("shows", None)
         length = sum(s["seconds"] for s in found["scenes"])
+        if found["note"]:
+            pr.pop("direct", None)
         set_project(pr, dict(pr["project"], scenes=found["scenes"], length=length, split="auto", aspect=found["aspect"],
                              caption=found["caption"], title=number_title(pr, found["title"] or ("New scenario" if new else pr["project"]["title"]), numbered)))
+        if found["note"]:
+            direct(pr, {"note": found["note"]})
         save_state()
     return pr
 
@@ -3659,6 +3748,10 @@ def start(pr, kind, ids):
         raise Problem("Describe the main character first, or use your own picture.")
     if kind == "draft":
         filmed = ids
+        d = pr.get("direct")
+        if d and d.get("for") != d["note"]:
+            raise Problem("Claude is still turning your director's note into acting. Try again in a moment." if pr["assets"].get("acting", {}).get("status") == "working"
+                          else "Your director's note is not turned into acting yet. Do that under “People and look” first.")
         for s in (s for i in filmed for s in take_by_id(pr, i)["scenes"]):
             if not s["prompt"].strip():
                 raise Problem("Write what happens in “%s” first." % s["title"])
@@ -3732,20 +3825,34 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "Not allowed."})
         if path in ("/youtube", "/instagram"):  # the buttons that open the page of Google or Facebook for signing in
             try:
-                where = accounts["youtube"].begin("http://127.0.0.1:%d" % PORT) if path == "/youtube" else accounts["instagram"].begin(PORT)
-            except youtube.Refused as e:
+                mine = account(find_project(urllib.parse.parse_qs(query).get("project", [""])[0])["series"], path[1:])
+                where = mine.begin("http://127.0.0.1:%d" % PORT if path == "/youtube" else PORT)
+            except (Problem, youtube.Refused) as e:
                 return self.message(str(e))
             return self.reply(302, b"", "text/plain", [("Location", where)])
         if path == "/" and "state=" in query and ("code=" in query or "error=" in query):  # they send the person back
             answer = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
             where = "instagram" if answer.get("state", "").startswith("ig-") else "youtube"
             try:
-                several = (accounts[where].finish(answer) or 1) > 1
+                series, mine = self.signing_in(where, lambda a: a.waiting, answer.get("state"))
+                more = mine.finish(answer) or {}
             except youtube.Refused as e:
                 return self.message(str(e))
-            return self.message("%s is connected: “%s”. You can close this tab and go back to One Minute.%s" % (
-                PLACE_NAMES[where], accounts[where].shown()["channel"],
-                " If you wanted another account, connect again and choose only its Page." if several else ""))
+            lost = "".join(" But Facebook has cut off “%s”, the account of “%s”, because it was not ticked. Connect again and tick both." % (channel, name)
+                           for name, channel in more.get("lost", []))
+            if more.get("choose"):
+                return self.message("Which Instagram account is for “%s”?%s" % (series, lost),
+                                    [("/instagram/choose?" + urllib.parse.urlencode({"state": answer["state"], "id": n}), name) for n, name in more["choose"]])
+            return self.message("%s is connected: “%s” for “%s”. You can close this tab and go back to One Minute.%s" % (
+                PLACE_NAMES[where], mine.shown()["channel"], series, lost))
+        if path == "/instagram/choose":
+            answer = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
+            try:
+                series, mine = self.signing_in("instagram", lambda a: a.choices, answer.get("state"))
+                mine.choose(answer.get("state"), answer.get("id"))
+            except youtube.Refused as e:
+                return self.message(str(e))
+            return self.message("Instagram is connected: “%s” for “%s”. You can close this tab and go back to One Minute." % (mine.shown()["channel"], series))
         if path == "/":
             return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/state":
@@ -3760,10 +3867,18 @@ class Handler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
-    def message(self, text):
+    def signing_in(self, where, kept, number):
+        """(title of the series, its Account) that waits for this answer."""
+        for (place, series), mine in list(accounts.items()):
+            if place == where and number in kept(mine):
+                return next((x["title"] for x in state["series"] if x["id"] == series), ""), mine
+        raise youtube.Refused("This sign-in is too old. Press “Connect %s” again." % PLACE_NAMES[where])
+
+    def message(self, text, links=()):
         self.reply(200, ("<!doctype html><meta charset=utf-8><title>One Minute</title><meta name=viewport content='width=device-width'>"
                          "<style>:root{color-scheme:light dark}body{font:18px/1.5 system-ui;max-width:34em;margin:20vh auto;padding:0 20px}</style>"
-                         "<p>%s</p><script>history.replaceState(null,'','/')</script>" % html.escape(text)).encode(), "text/html; charset=utf-8")
+                         "<p>%s</p>%s<script>history.replaceState(null,'','/')</script>" % (html.escape(text), "".join(
+                             "<p><a href='%s'>%s</a></p>" % (html.escape(a), html.escape(name)) for a, name in links))).encode(), "text/html; charset=utf-8")
 
     def send_media(self, path, kind):
         size = path.stat().st_size
@@ -3854,6 +3969,10 @@ class Handler(BaseHTTPRequestHandler):
                     elif title:
                         series_of(pr)["title"] = title
                     save_state()
+            elif path == "/api/direct":
+                with lock:
+                    direct(pr, body)
+                    save_state()
             elif path == "/api/ending":
                 text = str(body.get("text") or "")[:160]
                 with lock:
@@ -3936,14 +4055,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, dict(view(pr), note=note))
             elif path in ("/api/youtube", "/api/instagram"):
                 where, what = path[5:], body.get("do")
+                mine = account(pr["series"], where)
                 if what == "client":
-                    accounts[where].save_client(str(body.get("client") or "").strip(), str(body.get("secret") or "").strip())
+                    mine.save_client(str(body.get("client") or "").strip(), str(body.get("secret") or "").strip())
                 elif what == "token" and where == "instagram":
-                    accounts[where].use_token("".join(str(body.get("token") or "").split()))
+                    mine.use_token("".join(str(body.get("token") or "").split()))
                 elif what == "disconnect":
-                    accounts[where].disconnect()
+                    mine.disconnect()
                 elif what == "forget":
-                    accounts[where].forget()
+                    mine.forget()
                 elif what == "post":
                     start_post(pr, where, body)
                 elif what == "look" and where == "youtube":
@@ -3970,6 +4090,8 @@ class Handler(BaseHTTPRequestHandler):
 
 MEDIA.mkdir(parents=True, exist_ok=True)
 state = load_state()
+# The series whose accounts were connected when the app had only one of each: the one that was posted there, or else the first.
+state.setdefault("home", next((x["series"] for x in state["projects"] if any(x.get(w, {}).get("posts") for w in PLACE_NAMES)), state["series"][0]["id"]))
 
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)  # fails here if the app already runs

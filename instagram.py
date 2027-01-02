@@ -49,7 +49,7 @@ def ask(url, headers=None, body=None, timeout=60, **fields):
         if problem.get("code") == 190:
             raise Refused("Facebook ended the sign-in. Press “Connect Instagram” once more.", e.code, gone=True)
         numbers = ", ".join("%s %s" % (name, re.sub(r"[^\w-]", "", str(problem[key]))[:40]) for name, key in
-                            (("code", "code"), ("subcode", "error_subcode"), ("trace", "fbtrace_id")) if problem.get(key))
+                            (("code", "code"), ("subcode", "error_subcode"), ("type", "type"), ("trace", "fbtrace_id")) if problem.get(key))
         numbers = " (Meta's %s)" % numbers if numbers else ""
         if problem.get("error_subcode") == 5258005 or re.search(r"api access (is )?blocked|cannot call api for app", str(problem.get("message")), re.I):
             # Meta does this to an app or to the person behind it. The video, the caption and the sign-in have nothing to do with it.
@@ -57,6 +57,11 @@ def ask(url, headers=None, body=None, timeout=60, **fields):
                           "and facebook.com, and look for a notice that asks you to confirm something. Do that first, then post again." + numbers, e.code, blocked=True)
         if problem.get("error_subcode") == 2207042:
             raise Refused("Instagram's limit for posts from apps in one day is used up. Try again tomorrow.", e.code)
+        if problem.get("type") == "ProcessingFailedError":
+            # The video arrived, and Meta's server gave up while it looked at it. That happens to good files too, mostly to longer ones, and
+            # the same file often goes through when it is sent again.
+            raise Refused("Instagram could not process the video this time. Nothing was posted, and your video is fine. Try again later, or download it and post it by hand." + numbers,
+                          e.code, unprocessed=True)
         raise Refused("Instagram answered: " + text + numbers, e.code, lost=e.code >= 500 or bool(problem.get("is_transient")))
     except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
         raise Refused("The connection to Instagram broke: %s" % (getattr(e, "reason", None) or type(e).__name__), lost=True)
@@ -93,17 +98,34 @@ def without_page(token, who):
 class Account:
     """The saved sign-in: {"client", "secret", "token" of the Page or account, "id" of the Instagram account, "channel" = its name}."""
 
-    def __init__(self, read, write):
+    def __init__(self, read, write, others=lambda: []):
         self.read_file, self.write_file = read, write
+        self.others = others  # [(name, Account)] of the other series, which have accounts of their own
         self.lock = threading.RLock()
         self.waiting = {}  # state -> (address to come back to, time), while the person is on Facebook's page
+        self.choices = {}  # state -> [(token, account)], when Facebook shows more than one
 
-    def read(self):
+    def own(self):
         try:
             saved = json.loads(self.read_file() or "{}")
         except ValueError:
             saved = {}
         return saved if isinstance(saved, dict) else {}
+
+    def read(self):
+        """What is saved here. The Meta app is made only once, so without one the one of another series is used."""
+        a = self.own()
+        if not a.get("client"):
+            there = next((x for x in (o.own() for _, o in self.others()) if x.get("client")), None)
+            if there:
+                a.update(client=there["client"], secret=there["secret"])
+        return a
+
+    def signed_out(self, *keep, **more):
+        """What stays saved without a sign-in."""
+        a = self.own()
+        keys = () if any(o.own().get("client") == a.get("client") for _, o in self.others()) else ("client", "secret")
+        return dict({k: a[k] for k in keys + keep if k in a}, **more)
 
     def write(self, saved):
         self.write_file(json.dumps(saved) if saved else "")
@@ -111,7 +133,8 @@ class Account:
     def shown(self):
         """What the page may know."""
         a = self.read()
-        return {"client": bool(a.get("client")), "connected": bool(a.get("token")), "channel": a.get("channel", ""), "again": bool(a.get("again"))}
+        return {"client": bool(a.get("client")), "connected": bool(a.get("token")), "channel": a.get("channel", ""), "again": bool(a.get("again")),
+                "lent": bool(a.get("client")) and not self.own().get("client")}
 
     def save_client(self, client, secret):
         if not re.fullmatch(r"\d{8,25}", client):
@@ -133,7 +156,8 @@ class Account:
                                                            "scope": ",".join(SCOPES), "auth_type": "rerequest"})
 
     def finish(self, query):
-        """The person comes back from Facebook with a code, which is traded for the lasting pass of their Page."""
+        """The person comes back from Facebook with a code, which is traded for the lasting pass of their Page. Returns what the
+        person should still know or do: {"choose": [(number, name)], "lost": [(series, account)]}."""
         with self.lock:
             back, _ = self.waiting.pop(query.get("state", ""), (None, None))
             if not back:
@@ -152,16 +176,59 @@ class Account:
             found = [(p["access_token"], p["instagram_business_account"]) for p in pages if p.get("instagram_business_account") and p.get("access_token")]
             # Without a link to a Page, the account can still be among those the person ticked, or in their business portfolio.
             found = found or [(token, ig) for ig in without_page(token, who)]
-            if not found:
+            if not found and not any(o.own().get("token") for _, o in self.others()):
                 try:  # so that Facebook asks for everything afresh next time, instead of repeating what was ticked now
                     ask(GRAPH + "me/permissions?method=delete", headers, True)
                 except Refused:
                     pass
+            if not found:
                 raise Refused(("Facebook let the app see the Page “%s”, but no Instagram account. " % pages[0].get("name", "") if pages else "Facebook showed the app no Page and no Instagram account. ")
                               + "Either the account was not ticked in Facebook's window, or it is not linked to the Page itself: a link to your own Facebook profile does not count. "
                                 "Open facebook.com, switch to the Page, and look in “Settings”, “Linked accounts”, “Instagram”. Then connect again and tick both.")
-            self.keep(a, *found[0])
-            return len(found)
+            # One person has one permission for the whole app. A new choice replaces the last one, so an account that was not ticked now is cut off.
+            taken, lost = {}, []
+            for name, other in self.others():
+                there = other.own()
+                if not there.get("id"):
+                    continue
+                taken[there["id"]] = name
+                fresh = next((t for t, ig in found if str(ig["id"]) == there["id"]), None)
+                try:
+                    if there.get("token"):
+                        ask(GRAPH + there["id"], {"Authorization": "Bearer " + there["token"]}, fields="id")
+                        continue
+                except Refused as e:
+                    if not e.gone:
+                        continue
+                if fresh:
+                    other.keep(there, fresh, {"id": there["id"], "username": there.get("channel", "").lstrip("@")})
+                elif there.get("token"):
+                    lost.append((name, there.get("channel", "")))
+            free = self.free(found)
+            same = [x for x in free if str(x[1]["id"]) == a.get("id")]
+            if len(same or free) > 1:
+                self.choices = {query["state"]: free}
+                return {"choose": [(str(ig["id"]), "@" + str(ig.get("username") or ig["id"])) for _, ig in free], "lost": lost}
+            self.keep(a, *(same or free)[0])
+            return {"choose": [], "lost": lost}
+
+    def free(self, found):
+        """Those of the accounts that no other series has."""
+        taken = {o.own().get("id"): (name, o.own().get("channel", "")) for name, o in self.others()}
+        free = [x for x in found if str(x[1]["id"]) not in taken]
+        if not free:
+            name, channel = taken[str(found[0][1]["id"])]
+            raise Refused("Facebook showed only “%s”, which belongs to “%s”. Link the Instagram account of this series to its own Facebook Page first. "
+                          "Then connect again and tick both Pages and both Instagram accounts." % (channel, name))
+        return free
+
+    def choose(self, state, number):
+        with self.lock:
+            found = next((x for x in self.choices.get(state, []) if str(x[1]["id"]) == number), None)
+            if not found:
+                raise Refused("This sign-in is too old. Press “Connect Instagram” again.")
+            self.keep(self.read(), *self.free([found])[0])
+            self.choices = {}
 
     def keep(self, a, token, ig):
         self.write(dict({k: a[k] for k in ("client", "secret") if k in a}, token=token, id=str(ig["id"]), channel="@" + str(ig.get("username") or "")))
@@ -180,12 +247,11 @@ class Account:
             found = without_page(token, {"client_id": a.get("client", ""), "client_secret": a.get("secret", "")})
             if not found:
                 raise Refused("This token opens no Instagram account. Make a new one, and tick your Instagram account while you do.")
-            self.keep(a, token, found[0])
+            self.keep(a, token, self.free([(token, ig) for ig in found])[0][1])
 
     def disconnect(self):
         with self.lock:
-            a = self.read()
-            self.write({k: a[k] for k in ("client", "secret") if k in a})
+            self.write(self.signed_out())
 
     def forget(self):
         self.write({})
@@ -199,7 +265,7 @@ class Account:
         except Refused as e:
             if e.gone:
                 with self.lock:
-                    self.write(dict({k: a[k] for k in ("client", "secret", "channel") if k in a}, again=True))
+                    self.write(self.signed_out("channel", "id", again=True))
             raise
 
 
@@ -219,8 +285,8 @@ def state_of(account, number):
 
 def send(account, number, path, told):
     """Uploads the file and waits until Instagram has processed it. Goes on where it stopped when the connection breaks."""
-    size, wait, tries, sent = path.stat().st_size, 0, 0, False
-    began = time.time()
+    size, wait, tries, sent, refused, until = path.stat().st_size, 0, 0, False, 0, 0
+    began, quick = time.time(), STAND_IN and 20
     while True:
         try:
             now = state_of(account, number)
@@ -230,6 +296,12 @@ def send(account, number, path, told):
                 raise Refused("Instagram could not use the video. %s" % str(now.get("status") or "")[:300], 410)
             phase = (now.get("video_status") or {}).get("uploading_phase") or {}
             at = int(phase.get("bytes_transferred") or 0)
+            if refused and not sent:  # Meta may go on with it after all; if not, the same file is sent once more from the start
+                busy = ((now.get("video_status") or {}).get("processing_phase") or {}).get("status") == "in_progress"
+                if time.time() < until + (240 if busy else 0) / (quick or 1):
+                    time.sleep(0.3 if STAND_IN else 5)
+                    continue
+                at, phase = 0, {}
             if not sent and at < size and phase.get("status") != "complete":
                 with open(path, "rb") as f:
                     f.seek(at)
@@ -240,6 +312,9 @@ def send(account, number, path, told):
                 raise Refused("Instagram is still working on the video after half an hour. Press the button again later; the app goes on from here.")
             time.sleep(0.3 if STAND_IN else 5)
         except Refused as e:
+            if e.unprocessed and refused < 1:
+                refused, sent, until = refused + 1, False, time.time() + 20 / (quick or 1)
+                continue
             tries += 1
             if not e.lost or tries > 6:
                 raise

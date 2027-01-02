@@ -173,16 +173,69 @@ def people_with_claude(key, scenes, known, lead):
     return [{"name": p["name"].strip()[:60], "about": p["look"].strip()[:1000]} for p in got["people"][:12] if mentions(p["name"], text)]
 
 
+NOTE = re.compile(r"^\W*(?:director|acting)(?:[’']?s)?[’']?\s+notes?\b[\W_]*(.*)$", re.I)
+
+
+def take_note(lines):
+    """(note, the other lines). A director's note in the text is for the actors and never becomes part of a scene. Before the first
+    scene it goes on until that scene, elsewhere until the next empty line."""
+    note, rest, inside, started = [], [], "", False
+    first = next((i for i, x in enumerate(lines) if SCENE.match(x) or TIMES.match(x)), None)
+    for i, line in enumerate(lines):
+        m, heading = NOTE.match(line), SCENE.match(line) or TIMES.match(line)
+        if m:
+            inside, started = "head" if first is not None and i < first else "part", bool(m.group(1).strip())
+            note.append(m.group(1).strip(" *_"))
+            continue
+        if inside and (heading or (inside == "part" and not line and started)):
+            inside = ""
+        if inside:
+            note.append(line)
+            started = started or bool(line)
+        else:
+            rest.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(note)).strip(), rest
+
+
+ACTING = {
+    "type": "object", "additionalProperties": False, "required": ["people"],
+    "properties": {"people": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False, "required": ["name", "acting"],
+        "properties": {"name": {"type": "string", "description": "Exactly as in the list of names"},
+                       "acting": {"type": "string", "description": "One to three short sentences"}}}}},
+}
+
+
+def acting_with_claude(key, note, scenes, names, now=""):
+    """Turns what the director knows about the characters into what an actor lets the audience see, one line for each person. The video
+    model gets only these lines, because it shows whatever it is told, and a secret in its order could end up in the picture."""
+    got = ask_json(key, (
+        "You direct the actors of a short video that an AI video model films. Below are the director's private note, the scenes, the names of "
+        "the characters, and the directions written so far.\n\n"
+        "<note>\n%s\n</note>\n\n<scenes>\n%s\n</scenes>\n\n<names>\n%s\n</names>\n\n<directions_so_far>\n%s\n</directions_so_far>\n\n"
+        "For each character the note says something about, write how that person plays these scenes, so that a viewer feels there is more behind "
+        "it without learning what. Say what can be seen and heard: eyes, face, breath, hands, pauses, tone of voice, where the person looks, and at "
+        "which moment of the scenes. Be specific to this story, restrained and natural, as in a good film. No mysterious smiles for everybody.\n\n"
+        "The video model shows whatever its order mentions, and viewers must not learn the secrets yet. So never write down a secret, a hidden "
+        "identity, a hidden relation or a hidden motive, not even as a hint, a comparison or a \"not\". Nothing about anybody's body, skin, eye color, clothes "
+        "or powers changes. Don't add or change spoken words or actions that alter the story. If the note says that something may be seen openly, it "
+        "may be written. Keep what the directions so far say where it still fits the note, because the director may have edited it. Write in English. "
+        "If the note says nothing that an actor can play, return an empty list."
+        % (note, "\n\n".join(s["title"] + "\n" + s["prompt"] for s in scenes), "\n".join(names) or "(none)", now or "(none)")), ACTING)
+    return "\n".join("%s: %s" % (p["name"].strip().replace(":", ""), " ".join(p["acting"].split())) for p in got["people"] if p["name"].strip() and p["acting"].strip())
+
+
 def read(text, length=LONGEST, claude_key=""):
     """{"title", "scenes": [{"title", "seconds", "prompt", "place", "people"}], "caption", "aspect", "people"}
     Here "place" and "people" are names, as they stand in the text."""
     lines = [x.strip() for x in text.replace("\r", "").split("\n")]
+    note, lines = take_note(lines)
     if not any(lines):
         raise Problem("Paste the scenario first.")
     title = ""
     scenes, head = headings(lines)
     if not scenes and claude_key:
-        title, scenes = split_with_claude(claude_key, text.strip()[:30000], length)
+        title, scenes = split_with_claude(claude_key, "\n".join(lines).strip()[:30000], length)
         head = []
     elif not scenes:
         scenes, head = paragraphs(lines, length), []
@@ -211,5 +264,5 @@ def read(text, length=LONGEST, claude_key=""):
         if not SAME_PLACE.search(s["title"]):
             place = named if 0 < len(named.split()) <= 3 else ""
         s["place"] = place
-    return {"title": title[:120] or caption[:120], "scenes": out, "caption": caption, "people": people,
+    return {"title": title[:120] or caption[:120], "scenes": out, "caption": caption, "people": people, "note": note[:4000],
             "aspect": "16:9" if re.search(r"16\s*:\s*9", " ".join(head)) else "9:16"}

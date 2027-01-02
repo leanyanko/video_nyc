@@ -91,6 +91,15 @@ of a longer film, the parts are joined again.
 A name before a quote says who speaks, "Voiceover:" is heard without moving lips, and "End caption:" is put on
 the video by the app in step 3.
 
+## Director's note
+
+Under "People and look" you can write what only you know about the characters of a video: who is hiding something, who will turn out bad, why somebody
+hesitates. With an Anthropic key, Claude turns the note into what the actors show: looks, pauses, tone of voice. You see these directions and can
+change them. Only they go to the video model, each person's line to the takes that person is in. The note itself doesn't, because a video model
+shows whatever it is told. It is also left out of the texts for posts and covers.
+
+A note can stand in the scenario too, as a part that begins with "Director's note:". The next video of a series can take over the last note.
+
 ## Series
 
 A series holds videos that share people, places and things. Every video belongs to one, and "+ New series" starts another.
@@ -126,8 +135,11 @@ keeps the main character, the look and the shape of the one you have open. "Some
   video, older takes too. To put another clip inside a scene, stop the film at that moment and press "+ Clip", or drag it there. The talk
   can go on while the clip is seen, or the film waits and the clip plays with its own sound. "+ Clip" also puts it between two scenes.
   Pieces can be moved, shortened, divided and taken out. All of it is free and can be undone, and the film joins itself after each change.
-- **Several series.** Each series has its own people, places, things, outfits, clips, end screen and episode numbers. "Add a scenario" asks
-  which series the script is for. The app asks again before the first video of a series goes to an account where you post another one.
+- Instagram sometimes gives up on a video after all of it has arrived ("ProcessingFailedError"). The app then sends it again by itself, a few times.
+Nothing is published before Instagram says that the video is ready, so it can't be posted twice.
+
+**Several series.** Each series has its own people, places, things, outfits, clips, end screen and episode numbers. "Add a scenario" asks
+  which series the script is for. Each series also has its own YouTube channel and Instagram account.
 - **Creatures.** A dragon, a griffin or a wolf gets a picture of its whole body and stays the same creature in every take, like an animal.
 - **Backups.** Before the first change of a day, the scripts and settings are copied to `data/backups`, for two weeks. Videos are not copied.
 - **Seasons.** If the name of a video begins with "Season 2, Episode 3", both descriptions say so on a line before the hashtags, and the
@@ -184,6 +196,14 @@ They are on the page "Subtitles and post" when a video is finished (filmed in on
 
   The app takes the account that is linked to your Page. If none is, it takes the one you ticked, or one in your business portfolio. You can also
   paste a token made at Meta under "API setup with Unified login", which needs no Page.
+
+Instagram sometimes gives up on a video after all of it has arrived ("ProcessingFailedError"). The app then sends it again by itself, a few times.
+Nothing is published before Instagram says that the video is ready, so it can't be posted twice.
+
+**Several series.** Each series posts to its own YouTube channel and Instagram account. "API settings" shows those of the series you have open, and
+the keys are entered only once. Make the second channel with the same Google account, because Google's sign-in for personal use lets nobody else in.
+Link the second Instagram account to a Facebook Page of its own. With the same Facebook account, tick both Pages and both Instagram accounts when you
+connect, because Facebook cuts off what you leave out. Another Facebook account needs a role in your Meta app first ("App roles"). The app refuses an account that belongs to another series.
 
 The letters are Montserrat, under the SIL Open Font License (OFL.txt).
 

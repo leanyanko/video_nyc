@@ -32,10 +32,11 @@ CATEGORY = "22"  # People & Blogs
 
 class Refused(Exception):
     """Something went wrong; the message is meant for the person. gone = the saved sign-in no longer works,
-    lost = the connection broke, so nobody knows how much arrived, blocked = the platform lets this app do nothing for now."""
-    def __init__(self, text, code=0, gone=False, lost=False, blocked=False):
+    lost = the connection broke, so nobody knows how much arrived, blocked = the platform lets this app do nothing for now,
+    unprocessed = everything arrived, but the platform gave up on it."""
+    def __init__(self, text, code=0, gone=False, lost=False, blocked=False, unprocessed=False):
         super().__init__(text)
-        self.code, self.gone, self.lost, self.blocked = code, gone, lost, blocked
+        self.code, self.gone, self.lost, self.blocked, self.unprocessed = code, gone, lost, blocked, unprocessed
 
 
 def explain(raw, code):
@@ -97,18 +98,34 @@ def sign_in_address(client, back, state, verifier):
 class Account:
     """The saved sign-in: {"client", "secret", "refresh", "channel", "channel_id"}."""
 
-    def __init__(self, read, write):
+    def __init__(self, read, write, others=lambda: []):
         self.read_file, self.write_file = read, write
+        self.others = others  # [(name, Account)] of the other series, which have accounts of their own
         self.lock = threading.RLock()
         self.waiting = {}  # state -> (verifier, address to come back to, time), while the person is on Google's page
         self.access, self.until = "", 0
 
-    def read(self):
+    def own(self):
         try:
             saved = json.loads(self.read_file() or "{}")
         except ValueError:
             saved = {}
         return saved if isinstance(saved, dict) else {}
+
+    def read(self):
+        """What is saved here. The Google client is made only once, so without one the one of another series is used."""
+        a = self.own()
+        if not a.get("client"):
+            there = next((x for x in (o.own() for _, o in self.others()) if x.get("client")), None)
+            if there:
+                a.update(client=there["client"], secret=there["secret"])
+        return a
+
+    def signed_out(self, *keep, **more):
+        """What stays saved without a sign-in."""
+        a = self.own()
+        keys = () if any(o.own().get("client") == a.get("client") for _, o in self.others()) else ("client", "secret")
+        return dict({k: a[k] for k in keys + keep if k in a}, **more)
 
     def write(self, saved):
         self.access, self.until = "", 0
@@ -117,7 +134,8 @@ class Account:
     def shown(self):
         """What the page may know."""
         a = self.read()
-        return {"client": bool(a.get("client")), "connected": bool(a.get("refresh")), "channel": a.get("channel", ""), "again": bool(a.get("again"))}
+        return {"client": bool(a.get("client")), "connected": bool(a.get("refresh")), "channel": a.get("channel", ""), "again": bool(a.get("again")),
+                "lent": bool(a.get("client")) and not self.own().get("client")}
 
     def save_client(self, client, secret):
         if not re.fullmatch(r"[\w-]{6,200}\.apps\.googleusercontent\.com", client):
@@ -156,6 +174,10 @@ class Account:
             items = ask(API + "channels?part=snippet&mine=true", headers={"Authorization": "Bearer " + got["access_token"]})[2].get("items")
             if not items:
                 raise Refused("This Google account has no YouTube channel yet. Create one on youtube.com, then connect again.")
+            for name, other in self.others():
+                if other.own().get("channel_id") == str(items[0]["id"]):  # not cancelled at Google, because that could end the other sign-in too
+                    raise Refused("Google opened the channel “%s”, which belongs to “%s”. Connect again and choose the channel of this series in Google's list."
+                                  % (items[0]["snippet"]["title"], name))
             self.write({"client": a["client"], "secret": a["secret"], "refresh": got["refresh_token"],
                         "channel": str(items[0]["snippet"]["title"]), "channel_id": str(items[0]["id"])})
             self.access, self.until = got["access_token"], time.time() + int(got.get("expires_in", 3600)) - 300
@@ -163,12 +185,13 @@ class Account:
     def disconnect(self):
         with self.lock:
             a = self.read()
-            if a.get("refresh"):
+            # Google may treat all channels of one person as one sign-in, so it is not cancelled there while another series needs it.
+            if a.get("refresh") and not any(o.own().get("refresh") and o.own().get("client") == a["client"] for _, o in self.others()):
                 try:
                     form(REVOKE, token=a["refresh"])
                 except Refused:
                     pass  # it may be cancelled already; the copy here goes either way
-            self.write({k: a[k] for k in ("client", "secret") if k in a})
+            self.write(self.signed_out())
 
     def forget(self):
         self.disconnect()
@@ -186,7 +209,7 @@ class Account:
                 except Refused as e:
                     if not e.gone:
                         raise
-                    self.write(dict({k: a[k] for k in ("client", "secret", "channel") if k in a}, again=True))
+                    self.write(self.signed_out("channel", "channel_id", again=True))
                     raise Refused("Google ended the sign-in. Press “Connect YouTube” once more.", gone=True)
                 self.access, self.until = got["access_token"], time.time() + int(got.get("expires_in", 3600)) - 300
             return dict({"Authorization": "Bearer " + self.access}, **more)

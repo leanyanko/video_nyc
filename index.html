@@ -138,6 +138,14 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
       <button id="addPerson">Add a person</button><button id="addPlaces">Add pictures of places</button><button id="addThings">Add a thing, such as a bag</button>
       <input type="file" id="thingFile" accept="image/*" hidden><input type="file" id="placeFiles" accept="image/*" multiple hidden><input type="file" id="itemFile" accept="image/*" multiple hidden><input type="file" id="askFile" accept="image/*" hidden><input type="file" id="wearFile" accept="image/*" hidden></div>
   </details>
+  <section class="block" id="direct">
+    <h2>Director's note</h2>
+    <p class="note">What only you know about the characters. Claude turns it into acting for the video model. The note itself never goes to the video model or into your posts.</p>
+    <textarea id="directNote" rows="4" maxlength="4000" aria-label="Director's note" placeholder="Mira is the thief’s sister. Nobody knows, and that is why she defends him."></textarea>
+    <button id="directLast" hidden>Use the note of the last episode</button>
+    <div id="actingPart" style="margin-top:14px" hidden><label>What the actors show. This goes to the video model, and you can change it.<textarea id="acting" rows="5" maxlength="4000"></textarea></label></div>
+    <div class="blockEnd"><span class="note" id="directState" role="status"></span><span class="err" id="directErr" role="alert"></span><button id="directAgain" hidden></button></div>
+  </section>
   <section class="setup">
     <form class="block" id="heroBlock">
       <h2>Main character</h2>
@@ -282,7 +290,7 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
   <div class="blockEnd"><button>Cancel</button><button type="button" class="main" id="clipUse">Put it in (free)</button></div></form></dialog>
 <dialog id="scriptBox"><form method="dialog">
   <h2>Add a scenario</h2>
-  <p class="note">Paste the whole text or open a file. If it has headings such as “Scene 1 — Title” or “00–06 sec — Kitchen”, those become the scenes. <span id="scriptHow"></span></p>
+  <p class="note">Paste the whole text or open a file. If it has headings such as “Scene 1 — Title” or “00–06 sec — Kitchen”, those become the scenes. A part that begins with “Director's note:” is kept out of the scenes and guides the acting. <span id="scriptHow"></span></p>
   <button type="button" id="openFile">Open a file</button> <span class="note">Word (.docx) or text</span><input type="file" id="scriptFile" accept=".docx,.txt,.md,.fountain,text/plain" hidden>
   <textarea id="script" rows="12" aria-label="Scenario"></textarea><p class="err" id="scriptErr" role="alert"></p>
   <label>Series<select id="scriptSeries"></select></label>
@@ -353,7 +361,7 @@ function open(j) {
 // Take results and settings, but keep our own project object: the fields are bound to it.
 function take(j) {
   if (j.id !== S.id) return;
-  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'posting', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes', 'opening', 'models', 'longest', 'roots', 'apart', 'why_not', 'edited', 'footage', 'timeline']) S[k] = j[k];
+  for (const k of ['assets', 'mode', 'service', 'keys', 'prices', 'projects', 'starts', 'finished', 'claude', 'posting', 'old_post', 'apis', 'library', 'cast', 'pictures', 'series', 'lead', 'questions', 'wardrobe', 'changes', 'opening', 'models', 'longest', 'roots', 'apart', 'why_not', 'edited', 'footage', 'timeline', 'direct', 'last_note']) S[k] = j[k];
   if (!endTimer && !endSaving) { S.ending = j.ending; S.ending_text = j.ending_text; S.all_series = j.all_series; }
   if (!linesTimer && !linesSaving && !$('lines').contains(document.activeElement)
     && JSON.stringify(S.lines) !== JSON.stringify(j.lines)) S.lines = j.lines; // the fields are bound to these objects
@@ -764,6 +772,7 @@ function paint() {
   $('epTitle').textContent = p.title || 'Untitled';
   paintCutting(one);
   paintQuestions();
+  paintDirect();
   paintOpening();
   paintClothes();
   paintLibrary();
@@ -1525,6 +1534,28 @@ async function reply(body) {
   await saving;
   try { take(await post('/api/answer', body)); return true; } catch (e) { $('askErr').textContent = e.message; }
 }
+// The director's note. Claude turns it into acting as soon as the field is left.
+async function direct(body) {
+  $('directErr').textContent = '';
+  const id = S.id;
+  saving = saving.then(() => post('/api/direct', body, id)).then(take).catch(e => { $('directErr').textContent = e.message; });
+  await saving;
+}
+function paintDirect() {
+  const d = S.direct || {note: '', acting: '', for: ''}, a = asset('acting'), busy = a.status === 'working', fits = d.for === d.note;
+  const put = (e, v) => { if (e.dataset.id !== S.id || (e !== document.activeElement && e.dataset.sent !== v)) { e.value = v; e.dataset.id = S.id; } e.dataset.sent = v; };
+  put($('directNote'), d.note); put($('acting'), d.acting);
+  $('directLast').hidden = !!d.note || !S.last_note || !!$('directNote').value.trim();
+  $('actingPart').hidden = !d.note || (busy && !d.acting); $('acting').disabled = busy;
+  $('directAgain').hidden = !d.note || !S.claude || busy; $('directAgain').textContent = fits ? 'Write the acting again' : 'Write the acting';
+  $('directState').textContent = !d.note ? '' : busy ? 'Claude is turning your note into acting…' : a.status === 'failed' && !fits ? a.error
+    : !fits && !S.claude ? 'Write above what the actors should show, or add an Anthropic key in “API settings”.' : fits && !d.acting ? 'Nothing is sent to the video model.' : '';
+}
+$('directNote').onchange = e => direct({note: e.target.value});
+$('directNote').oninput = e => { $('directLast').hidden = !S.last_note || !!e.target.value.trim(); };
+$('acting').onchange = e => direct({acting: e.target.value});
+$('directLast').onclick = () => { $('directNote').value = S.last_note; direct({note: S.last_note}); };
+$('directAgain').onclick = () => direct({again: true});
 function paintQuestions() {
   $('ask').hidden = !S.questions.length;
   const names = S.questions.filter(q => !q.lead).map(q => q.name);
@@ -1722,7 +1753,7 @@ for (const [k, p] of Object.entries(POSTS)) {
     ${k === 'youtube' ? '<label>Who can see it<select id="youtubePrivacy"><option value="private">Private: only you</option><option value="unlisted">Unlisted: anyone with the link</option><option value="public">Public: everyone</option></select></label>' : ''}
     <p class="note" id="${of('Note')}"></p><progress id="${of('Bar')}" max="1" aria-label="Upload"></progress><div id="${of('Posts')}"></div></div></div>
     <div class="blockEnd"><span class="err" id="${of('Err')}" role="alert"></span><button class="main" id="${of('Post')}"></button></div></div>`);
-  $('setups').insertAdjacentHTML('beforeend', `<div class="api" id="${of('Setup')}"><h3>${p.name}<span id="${of('State')}"></span></h3><p class="note" id="${of('About')}">${p.about}</p>
+  $('setups').insertAdjacentHTML('beforeend', `<div class="api" id="${of('Setup')}"><h3>${p.name}<span class="note" id="${of('For')}"></span><span id="${of('State')}"></span></h3><p class="note" id="${of('Others')}"></p><p class="note" id="${of('About')}">${p.about}</p>
     <ol class="note" id="${of('Steps')}">${p.steps.map(t => `<li>${t}</li>`).join('')}</ol>
     <div class="keyRow" id="${of('Keys')}"><input id="${of('Client')}" aria-label="${p.name}: ${p.id}" autocomplete="off"><input id="${of('Secret')}" type="password" aria-label="${p.name}: ${p.secret}" autocomplete="off"><button type="button" id="${of('Save')}">Save</button></div>
     <div class="keyRow"><a class="button main" id="${of('Connect')}" href="/${k}" target="_blank">Connect ${p.name}</a><button type="button" id="${of('Off')}">Disconnect</button><button type="button" id="${of('Forget')}">Remove both</button></div>
@@ -1744,6 +1775,15 @@ for (const [k, p] of Object.entries(POSTS)) {
   $(of('Forget')).onclick = () => send({do: 'forget'});
   $(of('Client')).onkeydown = $(of('Secret')).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $(of('Save')).click(); } };
 }
+// A second series needs no keys any more, only an account of its own.
+const NEXT = {
+  youtube: first => [link('https://www.youtube.com/channel_switcher', 'Open your channels on YouTube') + ` with the same Google account as “${first}” and create a channel for this series.`,
+    'Press “Connect YouTube” and choose the new channel.'],
+  instagram: first => ['On ' + link('https://www.instagram.com/accounts/emailsignup/', 'instagram.com') + ', make an account for this series. In its settings, switch it to a professional account.',
+    'With the Facebook account for this series, ' + link('https://www.facebook.com/pages/create', 'create a Page') + '. Switch to it, and in “Settings”, “Linked accounts”, connect the new Instagram account.',
+    `If this is another Facebook account than for “${first}”, ` + link('https://developers.facebook.com/apps/', 'open your app at Meta') + ' with the old one and add the new one as a tester under “App roles”. Then accept it with the new one: on Facebook in “Settings”, “Your activity”, “Apps and websites”, “Requests”.',
+    `Press “Connect Instagram” in a browser where you are signed in to the Facebook account of this series. If it is the same one as for “${first}”, tick <b>both Pages and both Instagram accounts</b>, because Facebook cuts off what you don't tick.`]};
+const asHtml = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const SEEN = {private: 'Private', unlisted: 'Unlisted', public: 'Public'};
 // The first line of what people will read: the title on YouTube, the caption on Instagram.
 const headline = k => (k === 'youtube' ? S.post.title : S.post.instagram).trim().split('\n')[0];
@@ -1808,9 +1848,8 @@ async function postTo(k) {
   const p = POSTS[k], y = S.posting[k];
   if (!y.connected) return openSettings(k);
   const mine = S, file = $(k + 'File').value, privacy = k === 'youtube' ? $('youtubePrivacy').value : 'public', again = y.posts.some(x => !x.gone && x.file === file);
-  const series = theSeries().title, first = y.only.length > 0;
-  $('payTitle').textContent = first ? `Post “${series}” to this account?` : again ? 'Post it once more?' : `Post to ${p.name}?`;
-  $('payText').textContent = (first ? `“${y.channel}” is where you post ${y.only.map(x => `“${x}”`).join(' and ')}. No video of “${series}” has been posted there yet. ` : '') + `“${headline(k)}” goes to “${y.channel}”. ` + (k === 'instagram' ? 'Everyone can see it at once.' : {private: 'Only you will see it.', unlisted: 'Anyone with the link can see it.', public: 'Everyone can see it at once, and your subscribers may be told.'}[privacy])
+  $('payTitle').textContent = again ? 'Post it once more?' : `Post to ${p.name}?`;
+  $('payText').textContent = `“${headline(k)}” goes to “${y.channel}”. ` + (k === 'instagram' ? 'Everyone can see it at once.' : {private: 'Only you will see it.', unlisted: 'Anyone with the link can see it.', public: 'Everyone can see it at once, and your subscribers may be told.'}[privacy])
     + (again ? ' This version is there already, so people will see it twice.' : '');
   $('payYes').textContent = 'Post';
   $('payBox').returnValue = '';
@@ -1829,11 +1868,20 @@ function paintSetups() {
     e('State').textContent = y.connected ? `Connected to “${y.channel}”` : y.again ? 'The sign-in ended. Connect again' : y.client ? 'Ready to connect' : 'Not set up';
     e('State').className = y.connected ? 'saved' : 'note';
     e('Steps').hidden = e('About').hidden = y.connected || y.again;
-    e('Keys').hidden = y.connected;
-    e('Forget').hidden = y.connected || !y.client;
+    e('Keys').hidden = y.connected || y.lent;
+    e('Forget').hidden = y.connected || !y.client || y.lent;
+    e('Connect').href = `/${k}?project=${encodeURIComponent(S.id)}`;
+    e('For').textContent = ` for “${theSeries().title}” `;
+    e('Others').textContent = y.others.map(x => `“${x.series}” stays connected to “${x.channel}”.`).join(' ');
+    const first = y.others[0]?.series || S.all_series.find(x => x.id !== S.series)?.title || '', steps = JSON.stringify([y.lent, first]);
+    if (e('Steps').dataset.now !== steps) {
+      e('Steps').dataset.now = steps;
+      e('About').innerHTML = y.lent ? 'This series posts to an account of its own. The keys are saved already:' : p.about;
+      e('Steps').innerHTML = (y.lent ? NEXT[k](asHtml(first)) : p.steps).map(t => `<li>${t}</li>`).join('');
+    }
     e('Connect').hidden = y.connected || !y.client;
     e('Off').hidden = !y.connected;
-    if (k === 'instagram') e('Other').hidden = y.connected;
+    if (k === 'instagram') e('Other').hidden = y.connected || y.lent;
     e('Client').placeholder = p.id + (y.client ? ' is saved' : '');
     e('Secret').placeholder = p.secret + (y.client ? ' is saved' : '');
   }
