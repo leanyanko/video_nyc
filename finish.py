@@ -13,7 +13,13 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
-FONT = Path(__file__).resolve().parent / "Montserrat.ttf"
+HERE = Path(__file__).resolve().parent
+# The lettering of a series: {name: [(file, weight or None, size) for large words, the same for subtitles and small lines]}. Letters of old
+# scripts are hard to read when they are small and gone after two seconds, so the small ones are plainer.
+LETTERS = {"modern": [("Montserrat.ttf", 0, 1), ("Montserrat.ttf", 0, 1)],
+           "gothic": [("PirataOne-Regular.ttf", None, 1.12), ("GrenzeGotisch.ttf", 800, 1.16)],
+           "manuscript": [("UnifrakturCook-Bold.ttf", None, 1.06), ("Almendra-Bold.ttf", None, 1.1)],
+           "heavy": [("NewRocker-Regular.ttf", None, 1), ("GermaniaOne-Regular.ttf", None, 1.06)]}
 YELLOW = (255, 200, 20)
 
 # NVIDIA Parakeet TDT 0.6B v2, an open speech model for English (CC-BY-4.0),
@@ -268,13 +274,20 @@ def find_action(ffmpeg, video, pictures, longest=4):
 
 # ---------- drawing ----------
 
-def font(size, weight):
+def fitting(letters, *texts):
+    """Modern letters for a text with signs that the others don't have, such as Cyrillic ones."""
+    return letters if letters in LETTERS and not re.search(r"[^\s!-~\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff’‘“”…—–]", "".join(texts)) else "modern"
+
+
+def font(size, weight, letters="modern", small=False):
     try:
         from PIL import ImageFont
     except ImportError as e:
         raise missing(e)
-    f = ImageFont.truetype(str(FONT), size)
-    f.set_variation_by_axes([weight])
+    file, own, scale = LETTERS[letters][small]
+    f = ImageFont.truetype(str(HERE / file), round(size * scale))
+    if own is not None:
+        f.set_variation_by_axes([own or weight])
     return f
 
 
@@ -323,13 +336,13 @@ def drawable(text):
     return re.sub("[\u2600-\u27bf\ufe0f\U00010000-\U0010ffff]", "", text).strip()  # the font has no emoji
 
 
-def subtitle_strip(text, w, h, size):
+def subtitle_strip(text, w, h, size, letters="modern"):
     """A see-through picture as wide as the video, with the text in its middle."""
     font(20, 800)  # reports a missing package before the import below
     from PIL import Image, ImageDraw
-    lines = None
+    lines, letters = None, fitting(letters, drawable(text))
     while not lines and size > 10:
-        f = font(size, 800)
+        f = font(size, 800, letters, True)
         lines = wrap(drawable(text), f, w * 0.8)
         if lines and len(lines) > 3:
             lines = None
@@ -344,7 +357,7 @@ def subtitle_strip(text, w, h, size):
     return strip
 
 
-def draw_cover(still, text, place, size, target):
+def draw_cover(still, text, place, size, target, letters="modern"):
     """The still, filling the cover, with large text at the top or the bottom."""
     font(20, 900)  # reports a missing package before the import below
     from PIL import Image, ImageDraw, ImageOps
@@ -352,6 +365,7 @@ def draw_cover(still, text, place, size, target):
     # Some films have a thin black edge, so zoom in a little.
     picture = ImageOps.fit(Image.open(still).convert("RGB"), size, Image.Resampling.LANCZOS, bleed=0.02)
     text = drawable(text)
+    letters = fitting(letters, text)
     if text:
         # Instagram's profile grid shows only the middle 3:4 of a tall cover. Keep the text inside it.
         edge = (h - w * 4 / 3) / 2 + h * 0.035 if h > w else h * 0.08
@@ -359,12 +373,12 @@ def draw_cover(still, text, place, size, target):
         points, lines, typed = 0, [], [x.strip() for x in text.split("\n") if x.strip()]
         words = text.split()
         for count in range(1, min(6, len(words) + 1)):
-            f = font(100, 900)
+            f = font(100, 900, letters)
             split = (max(map(f.getlength, typed)), typed) if len(typed) > 1 else balance(words, count, f.getlength)
             room = int(min(100 * width / split[0], tallest / len(split[1]) / 1.02, w * 0.17))
             if room > points * 1.1:  # more lines only if the letters become clearly larger
                 points, lines = room, split[1]
-        f, step = font(points, 900), points * 1.02
+        f, step = font(points, 900, letters), points * 1.02
         block = step * len(lines)
         top = edge if place == "top" else h - edge - block
         # Darken the picture behind the text, softly, so that the text can be read on anything.
@@ -380,7 +394,7 @@ def draw_cover(still, text, place, size, target):
     picture.save(target, "JPEG", quality=92)
 
 
-def draw_ending(still, text, target):
+def draw_ending(still, text, target, letters="modern"):
     """The end screen: the last picture of the video, blurred and dark, with text in the middle.
     The first line is large, the lines below it are smaller and yellow."""
     font(20, 900)  # reports a missing package before the import below
@@ -390,11 +404,11 @@ def draw_ending(still, text, target):
     small = picture.resize((w // 8, h // 8)).filter(ImageFilter.GaussianBlur(w / 160)).resize((w, h), Image.Resampling.BICUBIC)
     picture = Image.blend(small, Image.new("RGB", (w, h), (8, 10, 14)), 0.66)
     parts = [x.strip() for x in drawable(text).split("\n") if x.strip()]
-    size = min(w, h) * 0.13
+    size, letters = min(w, h) * 0.13, fitting(letters, *parts)
     while parts:
         rows = []  # (text, font, height, color)
         for n, part in enumerate(parts):
-            f = font(round(size * (0.55 if n else 1)), 700 if n else 900)
+            f = font(round(size * (0.55 if n else 1)), 700 if n else 900, letters, n > 0)
             lines = wrap(part, f, w * 0.8)
             rows += [(x, f, f.size * (1.25 if n else 1.1), YELLOW if n else "white") for x in lines or [""]]
             if not lines or len(lines) > 3:

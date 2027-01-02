@@ -71,6 +71,7 @@ button:disabled{opacity:.45;cursor:default}
 #lines{max-height:330px;overflow:auto;margin-bottom:8px;padding:4px}
 .line{display:grid;grid-template-columns:72px 72px 1fr auto;gap:6px;margin-bottom:6px}.line input{margin:0;padding:6px 8px}.line input[type=number]{appearance:textfield;-moz-appearance:textfield}.line button{padding:4px 10px}
 .posts{display:grid;grid-template-columns:1fr 1fr;gap:28px}.posts h3{font-size:16px;margin:4px 0 10px}.posts label{margin-bottom:4px}
+.letters{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.letters button{display:block;padding:0;overflow:hidden;text-align:center;background:#1c2420;color:#fff;border-width:2px}.letters button[aria-pressed=true]{border-color:var(--taxi);box-shadow:0 0 0 2px var(--taxi)}.letters b{display:block;font-size:30px;line-height:1.1;font-weight:400;padding:14px 10px 4px;color:var(--taxi);overflow-wrap:anywhere}.letters i{display:block;font-style:normal;font-size:18px;padding:0 10px 12px}.letters small{display:block;padding:6px;background:var(--panel);color:var(--ink);font-size:14px}
 .field{margin-bottom:14px}.under{display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:14px;color:var(--soft)}.under .over{color:var(--bad)}.under button{padding:4px 12px;font-size:14px}
 #ideas button{display:block;width:100%;text-align:left;margin-bottom:6px}
 input[type=range]{padding:0;accent-color:var(--go)}
@@ -214,6 +215,12 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
   <div data-page="finish">
   <p class="note" id="finishNote"></p>
   <section class="finish" id="finish" hidden>
+    <div class="block">
+      <h2>Lettering</h2>
+      <p class="note">For the covers, subtitles and end screens of “<span id="lettersFor"></span>”. Other series keep theirs.</p>
+      <div class="letters" id="letters" role="group" aria-label="Lettering"></div>
+      <p class="err" id="lettersErr" role="alert"></p>
+    </div>
     <div class="block">
       <h2>English subtitles</h2>
       <p class="note" id="subHint"></p>
@@ -1684,6 +1691,28 @@ function paintEnding() {
   }
 }
 
+// ---------- lettering ----------
+const LETTERS = {modern: 'Modern', gothic: 'Gothic', manuscript: 'Old manuscript', heavy: 'Heavy Gothic'};
+document.head.append(el('style', {textContent: Object.keys(LETTERS).flatMap(k => ['large', 'small'].map(s =>
+  `@font-face{font-family:"${k}-${s}";src:url(/font/${k}-${s});font-weight:100 900}`)).join('')}));
+function paintLetters() {
+  const mine = theSeries(), now = mine.letters || 'modern', state = JSON.stringify([S.id, now, mine.title]);
+  $('lettersFor').textContent = mine.title;
+  if ($('letters').dataset.now === state) return;
+  $('letters').dataset.now = state;
+  $('letters').replaceChildren(...Object.entries(LETTERS).map(([k, name]) => {
+    const large = el('b', {textContent: mine.title}), small = el('i', {textContent: 'Are there survivors?'});
+    large.style.fontFamily = `"${k}-large"`; small.style.fontFamily = `"${k}-small"`;
+    if (k === 'modern') large.style.fontWeight = small.style.fontWeight = 800;
+    if (k === 'gothic') small.style.fontWeight = 800;
+    return el('button', {ariaPressed: String(k === now), onclick: async () => {
+      $('lettersErr').textContent = '';
+      await saving;
+      try { take(await post('/api/series', {letters: k})); } catch (e) { $('lettersErr').textContent = e.message; }
+    }}, large, small, el('small', {textContent: name}));
+  }));
+}
+
 // ---------- texts for the post ----------
 let postTimer, postSaving = 0;
 function savePost() {
@@ -1915,6 +1944,7 @@ function paintFinish(one) {
   $('makeSubs').disabled = busy || (known && mine && !subs.outdated);
   $('makeSubs').className = $('makeSubs').disabled ? '' : 'main';
 
+  paintLetters();
   paintEnding();
   const cover = asset('cover'), ideas = asset('ideas');
   fill($('coverFrame'), ['cover'], 'Type a text or move the slider');

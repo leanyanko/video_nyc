@@ -848,6 +848,12 @@ def series_of(pr):
     return next(x for x in state["series"] if x["id"] == pr["series"])
 
 
+def letters_of(pr):
+    """The lettering of the series for covers, subtitles and end screens; see finish.LETTERS."""
+    name = series_of(pr).get("letters")
+    return name if name in finish.LETTERS else "modern"
+
+
 def ending_text(pr):
     own = pr.get("ending") or {"use": "series"}
     text = {"series": series_of(pr).get("ending", ENDING), "own": own.get("text", ""), "none": ""}[own["use"]]
@@ -2009,11 +2015,13 @@ def signature(pr, key):
     elif kind == "final":
         parts = [a.get("draft:" + tid, {}).get("file")]
     elif kind == "ending":
-        parts = [ending_source(pr), ending_text(pr), ENDING_SECONDS]
+        parts = [ending_source(pr), ending_text(pr), ENDING_SECONDS] + ([letters_of(pr)] if letters_of(pr) != "modern" else [])
     elif kind in ("subtitles", "cover"):
         parts = [finished(pr), pr.get("lines") if kind == "subtitles" else pr.get("cover")]
         if kind == "subtitles" and p["caption"].strip():
             parts.append(p["caption"])
+        if letters_of(pr) != "modern":
+            parts.append({"letters": letters_of(pr)})
     elif pr.get("edit") is not None or pr.get("recap"):
         parts = [p["aspect"], "edit"]
         for x in timeline(pr):
@@ -3159,18 +3167,18 @@ def make_subtitles(pr, key, target):
                 pr["lines"], pr["heard"] = clean_lines(lines), video["sound"]
         tell("Putting the subtitles on the video…")
         with lock:
-            lines, made_from = pr["lines"], signature(pr, key)
+            lines, made_from, style = pr["lines"], signature(pr, key), letters_of(pr)
             caption, length = pr["project"]["caption"].strip(), seconds_of(video["file"])
         still(video["file"], 0, folder / "size.png")
         w, h = finish.picture_size(folder / "size.png")
         strip, letters = round(h * (0.2 if h > w else 0.3)) // 2 * 2, round(min(w, h) * 0.066)
         # One see-through picture for each line and one empty one for the pauses, played in turn.
-        finish.subtitle_strip("", w, strip, letters).save(folder / "none.png")
+        finish.subtitle_strip("", w, strip, letters, style).save(folder / "none.png")
         play, at = ["ffconcat version 1.0"], 0
         for n, x in enumerate(lines):
             if x["end"] <= x["start"] or not x["text"].strip():
                 continue
-            finish.subtitle_strip(x["text"], w, strip, letters).save(folder / ("%d.png" % n))
+            finish.subtitle_strip(x["text"], w, strip, letters, style).save(folder / ("%d.png" % n))
             if x["start"] > at:
                 play += ["file none.png", "duration %.3f" % (x["start"] - at)]
             play += ["file %d.png" % n, "duration %.3f" % (x["end"] - x["start"])]
@@ -3178,7 +3186,7 @@ def make_subtitles(pr, key, target):
         play += ["file none.png", "duration 1", "file none.png"]
         (folder / "play.txt").write_text("\n".join(play), "utf-8")
         # The end caption stands in the middle for the last three seconds.
-        finish.subtitle_strip(caption, w, h // 2, round(letters * 1.4)).save(folder / "caption.png")
+        finish.subtitle_strip(caption, w, h // 2, round(letters * 1.4), style).save(folder / "caption.png")
         # Above the bottom of a tall video, where Instagram and YouTube put their own buttons and text.
         middle = 0.7 if h > w else 0.84
         ffmpeg("-i", source, "-f", "concat", "-i", folder / "play.txt", "-i", folder / "caption.png", "-filter_complex",
@@ -3194,6 +3202,7 @@ def make_ending(pr, key, target):
     """A copy of the finished video with the end screen after it."""
     with lock:
         name, text, made_from, old = ending_source(pr), ending_text(pr), signature(pr, key), pr["assets"][key].get("file")
+        style = letters_of(pr)
         plain = (finished(pr) or {}).get("file")  # its last picture has no subtitles and no end caption
     if not name:
         raise Problem("Finish the video first.")
@@ -3207,7 +3216,7 @@ def make_ending(pr, key, target):
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         still(plain, seconds_of(plain), folder / "last.png")
-        finish.draw_ending(folder / "last.png", text, folder / "card.png")
+        finish.draw_ending(folder / "last.png", text, folder / "card.png", style)
         ffmpeg("-i", source, "-loop", 1, "-framerate", rate, "-t", ENDING_SECONDS, "-i", folder / "card.png", "-filter_complex",
                "[0:v]fps=%s,setsar=1,format=yuv420p[a];[1:v]fade=in:d=0.4,setsar=1,format=yuv420p[b];[a][b]concat=n=2:v=1[v]" % rate
                + (";[0:a]afade=t=out:st=%.2f:d=0.2,apad[s]" % max(0, length - 0.2) if sound else ""),
@@ -3226,14 +3235,14 @@ def draw_cover(pr, cover):
     with drawing, tempfile.TemporaryDirectory() as folder:
         with lock:  # the newest wish, if several were waiting
             video, cover, made_from = finished(pr), dict(pr["cover"]), signature(pr, "cover")
-            old = pr["assets"].get("cover", {})
+            old, style = pr["assets"].get("cover", {}), letters_of(pr)
         if not video:
             raise Problem("Finish the video first.")
         if old.get("made_from") == made_from:
             return
         name = "cover-%s-%d.jpg" % (pr["id"], time.time() * 1000)
         still(video["file"], cover["at"], Path(folder) / "still.png")
-        finish.draw_cover(Path(folder) / "still.png", cover["text"], cover["place"], frame_size(pr, 1080), MEDIA / name)
+        finish.draw_cover(Path(folder) / "still.png", cover["text"], cover["place"], frame_size(pr, 1080), MEDIA / name, style)
         with lock:
             pr["assets"]["cover"] = {"status": "ready", "file": name, "made_from": made_from, "mode": mode()}
             save_state()
@@ -3860,6 +3869,9 @@ class Handler(BaseHTTPRequestHandler):
                 wanted = urllib.parse.parse_qs(query).get("project", [""])[0]
                 pr = next((x for x in in_list() if x["id"] == wanted), in_list()[0])
                 return self.reply(200, view(pr))
+        m = re.fullmatch(r"/font/([a-z]+)-(large|small)", path)
+        if m and m.group(1) in finish.LETTERS:
+            return self.reply(200, (HERE / finish.LETTERS[m.group(1)][m.group(2) == "small"][0]).read_bytes(), "font/ttf")
         m = re.fullmatch(r"/media/([a-z0-9-]+\.(jpg|mp4))", path)
         if m and (MEDIA / m.group(1)).is_file():
             return self.send_media(MEDIA / m.group(1), "image/jpeg" if m.group(2) == "jpg" else "video/mp4")
@@ -3964,7 +3976,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/series":
                 title = str(body.get("title") or "").strip()[:80]
                 with lock:
-                    if body.get("new"):
+                    if body.get("letters") in finish.LETTERS:
+                        series_of(pr)["letters"] = body["letters"]
+                    elif body.get("new"):
                         pr = new_project(series=add_series(title or "New series"))
                     elif title:
                         series_of(pr)["title"] = title

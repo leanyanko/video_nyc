@@ -205,6 +205,10 @@ the keys are entered only once. Make the second channel with the same Google acc
 Link the second Instagram account to a Facebook Page of its own. With the same Facebook account, tick both Pages and both Instagram accounts when you
 connect, because Facebook cuts off what you leave out. Another Facebook account needs a role in your Meta app first ("App roles"). The app refuses an account that belongs to another series.
 
-The letters are Montserrat, under the SIL Open Font License (OFL.txt).
+**Lettering.** At the top of "Subtitles and post" you choose the letters for the covers, subtitles and end screens of a series. Covers and end screens
+change at once, subtitles when you press "Update the subtitles". A text with signs that the old letters don't have, such as Cyrillic ones, is
+written in modern letters.
+
+The fonts are Montserrat, Pirata One, Grenze Gotisch, UnifrakturCook, Almendra, New Rocker and Germania One, all under the SIL Open Font License (OFL.txt).
 
 Everything you make, and your keys, stay in the `data` folder. Do not share that folder.
