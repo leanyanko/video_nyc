@@ -285,7 +285,8 @@ summary{cursor:pointer}.panel details{margin:0 0 10px}.takeBox>summary{font-weig
   <p class="note">Paste the whole text or open a file. If it has headings such as “Scene 1 — Title” or “00–06 sec — Kitchen”, those become the scenes. <span id="scriptHow"></span></p>
   <button type="button" id="openFile">Open a file</button> <span class="note">Word (.docx) or text</span><input type="file" id="scriptFile" accept=".docx,.txt,.md,.fountain,text/plain" hidden>
   <textarea id="script" rows="12" aria-label="Scenario"></textarea><p class="err" id="scriptErr" role="alert"></p>
-  <p class="note">A new video belongs to the same series and keeps the main character and the look of the one you have open.</p>
+  <label>Series<select id="scriptSeries"></select></label>
+  <p class="note" id="scriptKeeps"></p>
   <button class="main" id="scriptNew" type="button">Make a new video</button> <button id="useScript" type="button">Replace the scenes of this video</button> <button>Cancel</button>
 </form></dialog>
 <dialog id="keyBox"><form method="dialog">
@@ -1807,8 +1808,9 @@ async function postTo(k) {
   const p = POSTS[k], y = S.posting[k];
   if (!y.connected) return openSettings(k);
   const mine = S, file = $(k + 'File').value, privacy = k === 'youtube' ? $('youtubePrivacy').value : 'public', again = y.posts.some(x => !x.gone && x.file === file);
-  $('payTitle').textContent = again ? 'Post it once more?' : `Post to ${p.name}?`;
-  $('payText').textContent = `“${headline(k)}” goes to “${y.channel}”. ` + (k === 'instagram' ? 'Everyone can see it at once.' : {private: 'Only you will see it.', unlisted: 'Anyone with the link can see it.', public: 'Everyone can see it at once, and your subscribers may be told.'}[privacy])
+  const series = theSeries().title, first = y.only.length > 0;
+  $('payTitle').textContent = first ? `Post “${series}” to this account?` : again ? 'Post it once more?' : `Post to ${p.name}?`;
+  $('payText').textContent = (first ? `“${y.channel}” is where you post ${y.only.map(x => `“${x}”`).join(' and ')}. No video of “${series}” has been posted there yet. ` : '') + `“${headline(k)}” goes to “${y.channel}”. ` + (k === 'instagram' ? 'Everyone can see it at once.' : {private: 'Only you will see it.', unlisted: 'Anyone with the link can see it.', public: 'Everyone can see it at once, and your subscribers may be told.'}[privacy])
     + (again ? ' This version is there already, so people will see it twice.' : '');
   $('payYes').textContent = 'Post';
   $('payBox').returnValue = '';
@@ -1935,6 +1937,8 @@ $('openScript').onclick = () => {
   $('scriptHow').textContent = S.claude ? `Text without headings is split by Claude into scenes of ${S.project.length} seconds in total, for a few cents. That sends it to Anthropic.`
     : `Text without headings becomes one scene for each paragraph, ${S.project.length} seconds in total. With an Anthropic key (API settings) Claude splits it more carefully.`;
   if (S.claude) $('scriptHow').textContent += ' Claude also looks for new people in every scenario, for about a cent, so the scenes are sent to Anthropic.';
+  $('scriptSeries').replaceChildren(...S.all_series.map(x => el('option', {value: x.id, textContent: x.title, selected: x.id === S.series})));
+  scriptGoes();
   $('scriptBox').showModal();
 };
 $('openFile').onclick = () => $('scriptFile').click();
@@ -1982,13 +1986,19 @@ function buildApis() {
       el('div', {className: 'keyRow'}, key, check, drop), ok, err);
   }));
 }
+function scriptGoes() {
+  const here = $('scriptSeries').value === S.series;
+  $('scriptKeeps').textContent = `A new video uses the people, places and things of this series only, and keeps the main character and the look of ${here ? 'the video you have open' : 'its last video'}.`;
+  $('useScript').hidden = !here;
+}
+$('scriptSeries').onchange = scriptGoes;
 async function useScript(fresh) {
   if (timer) save();
   await saving;
   $('scriptErr').textContent = '';
   $('scriptNew').disabled = $('useScript').disabled = true;
   $(fresh ? 'scriptNew' : 'useScript').textContent = 'Reading…';
-  try { open(await post('/api/script', {text: $('script').value, new: fresh})); $('script').value = ''; $('scriptBox').close(); scrollTo(0, 0); }
+  try { open(await post('/api/script', {text: $('script').value, new: fresh, series: $('scriptSeries').value})); $('script').value = ''; $('scriptBox').close(); scrollTo(0, 0); }
   catch (e) { $('scriptErr').textContent = e.message; }
   $('scriptNew').disabled = $('useScript').disabled = false;
   $('scriptNew').textContent = 'Make a new video';

@@ -130,10 +130,22 @@ ANIMAL = re.compile(r"\b(dog|puppy|cat|kitten|retriever|labrador|terrier|shepher
                     r"guinea pig|ferret|turtle|pig|goat|duck|chicken)\b", re.I)
 
 
+# Creatures of fantasy stories. Words such as "dragon" stand in descriptions of people too: a dragon rider, a cloak of dragon scales.
+CREATURE = re.compile(r"\b(dragon|dragoness|dragonling|hatchling|wyvern|wyrm|drake|griffin|gryphon|unicorn|pegasus|phoenix|hydra|basilisk|chimera|hippogriff|kraken|"
+                      r"sea serpent|direwolf|wolf)\b", re.I)
+HUMAN = re.compile(r"\b(woman|man|girl|boy|person|child|toddler|lady|guy)\b", re.I)
+ROLE = re.compile(r"\b(women|men|human|(dragon[ -]?)?(rider|slayer|hunter|tamer|keeper|trainer|master|lord|priest|priestess)|knight|king|queen|prince|princess|warrior|soldier|wizard|witch|mage|"
+                  r"sorcerer|sorceress|elf|dwarf|villager|blacksmith|bard|boots|cloak|robe|robes|beard|tunic|years old|early (teens|twenties|thirties|forties|fifties|sixties))\b", re.I)
+
+
+def is_creature(text):
+    return bool(CREATURE.search(text)) and not HUMAN.search(text) and not ROLE.search(text)
+
+
 def animals(text):
     """[(name, look)] of animals that the text introduces, as in: Rex, a grey terrier with a blue collar."""
     told = re.sub(r'["“][^"”\n]*["”]', "", text)
-    found = {n: look for n, look in re.findall(r"\b([A-Z][\w'’]+), (an? [^.,;:!?\n]{3,120})", told) if ANIMAL.search(look)}
+    found = {n: look for n, look in re.findall(r"\b([A-Z][\w'’]+), (an? [^.,;:!?\n]{3,120})", told) if ANIMAL.search(look) or is_creature(look)}
     return [(n, look[0].upper() + look[1:] + ".") for n, look in found.items()]
 
 
@@ -155,7 +167,7 @@ def people_with_claude(key, scenes, known, lead):
         "List every other person who is seen on screen and matters to the story, whether or not they speak. Use the name "
         "the scenes use, or the role if there is no name, such as: the landlord. Leave out the main character, also when "
         "the scenes call them she, he, her or him, and leave out known people, passers-by, crowds, and people who are only "
-        "talked about or heard on the phone. An animal with a part in the story counts as a person: describe its breed, size, fur, colors, markings and collar. For each person, describe how they look for a casting picture: age, hair, build and clothes. Keep "
+        "talked about or heard on the phone. An animal with a part in the story counts as a person: describe its breed, size, fur, colors, markings and collar. So does a creature such as a dragon: describe its kind, size, head, horns, wings, tail, skin or scales, colors and eyes. For each person, describe how they look for a casting picture: age, hair, build and clothes. Keep "
         "to what the scenes say and choose the rest so that it suits the story. The list may be empty."
         % (text[:30000], lead or "(not described)", ", ".join(known) or "(nobody)")), PEOPLE)
     return [{"name": p["name"].strip()[:60], "about": p["look"].strip()[:1000]} for p in got["people"][:12] if mentions(p["name"], text)]

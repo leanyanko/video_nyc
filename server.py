@@ -290,7 +290,24 @@ def place_new(pr, new):
         pr["shows"] = dict(pr.get("shows") or {}, **{row["id"]: {"file": None, "scenes": [[sid, p["from"], p["to"]]]}})
 
 
+def back_up():
+    """Keeps the scripts and settings as they were before the first change of a day, for two weeks. The videos are not part of it."""
+    folder = DATA / "backups"
+    copy = folder / time.strftime("state-%Y-%m-%d.json")
+    if copy.exists() or not STATE_FILE.exists():
+        return
+    try:
+        folder.mkdir(exist_ok=True)
+        shutil.copyfile(STATE_FILE, copy.with_suffix(".tmp"))
+        copy.with_suffix(".tmp").replace(copy)
+        for old in sorted(folder.glob("state-*.json"))[:-14]:
+            old.unlink()
+    except OSError as e:  # the change itself matters more
+        print("No backup was made: %s" % e)
+
+
 def save_state():
+    back_up()
     tmp = STATE_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), "utf-8")
     tmp.replace(STATE_FILE)
@@ -1608,11 +1625,14 @@ def take_by_id(pr, tid):
 
 
 def is_animal(text):
-    return bool(scenario.ANIMAL.search(text)) and not re.search(r"\b(woman|man|girl|boy|person|child|toddler|lady|guy)\b", text, re.I)
+    return bool(scenario.ANIMAL.search(text)) and not scenario.HUMAN.search(text) or scenario.is_creature(text)
 
 
 def same_animal(picture, text, clothes, name):
     """The sentence about an animal that has a picture. Breeds look alike, so a word such as "retriever" gives another dog in every take."""
+    if scenario.is_creature(text):
+        return ("%s: the creature in %s. It is one and the same creature in every shot, near and far: the same kind, size, head, horns, wings, tail, skin, colors "
+                "and markings. Never another creature of that kind. %s%s" % (name, picture, text, " It wears %s." % clothes.strip().rstrip(".") if clothes else ""))
     return ("%s: the animal in %s. It is one and the same animal in every shot, near and far: the same breed, size, face, fur, colors and markings. "
             "Never another animal of that kind. %s%s" % (name, picture, text, " It wears %s." % clothes.strip().rstrip(".") if clothes else ""))
 
@@ -2055,12 +2075,18 @@ def video_size(name):  # a file never changes under the same name
     return picture_size(MEDIA / name)
 
 
+def posted_by_others(pr, where):
+    """The names of the other series that were posted to this account, as long as the series of this video never was."""
+    there = {x["series"] for x in state["projects"] if x.get(where, {}).get("posts")}
+    return [] if pr["series"] in there else [x["title"] for x in state["series"] if x["id"] in there]
+
+
 def post_view(pr):
     out = {}
     for where, account in accounts.items():
         job = pr.get(where, {}).get("job")
         out[where] = dict(account.shown(), posts=pr.get(where, {}).get("posts", []),
-                          job=job and {k: job.get(k) for k in ("status", "error", "sent", "size", "step")})
+                          job=job and {k: job.get(k) for k in ("status", "error", "sent", "size", "step")}, only=posted_by_others(pr, where))
     return dict(out, privacy=state.get("youtube_privacy", "private"), files=postable(pr))
 
 
@@ -2621,7 +2647,9 @@ def portrait(owner, key, target, about, look, aspect):
     if mode() == "practice":
         return ffmpeg("-f", "lavfi", "-i", "testsrc2=s=%dx%d,hue=s=0.3" % size, "-frames:v", 1, target)
     result = run(owner, key, service(), {
-        "prompt": ("Photo of an animal that plays in a film: its whole body, standing, turned a little to the side, its face towards the camera, "
+        "prompt": ("A creature that plays in a film, as real as a photo: its whole body with everything that belongs to it, such as horns, wings and tail, turned a "
+                   "little to the side, its face towards the camera, plain background, no people, no text. %s\nLook: %s" if scenario.is_creature(about) else
+                   "Photo of an animal that plays in a film: its whole body, standing, turned a little to the side, its face towards the camera, "
                    "plain background, no people, no text. %s\nLook: %s" if is_animal(about) else
                    "Portrait of a film character, waist up, facing the camera, plain background, no text. %s\nLook: %s")
                   % (about, look), "aspect": aspect, "size": size})
@@ -3575,8 +3603,22 @@ def change_library(pr, body):
     save_state()
 
 
-def use_scenario(pr, text, new):
-    """Replaces the scenes of a video, or makes a new video with the same main character."""
+def is_blank(pr):
+    """Whether this is a video that nobody has done anything with."""
+    return pr["project"]["title"] == "Untitled video" and not any(s["prompt"].strip() for s in pr["project"]["scenes"]) and not any(
+        k.startswith("draft:") for k in pr["assets"])
+
+
+def use_scenario(pr, text, new, series=None):
+    """Replaces the scenes of a video, or makes a new video with the same main character. The new one can be for another series, and then
+    it goes on from the last video of that one. A blank video is filled before another one is made."""
+    numbered = new
+    if new and series and series != pr["series"]:
+        pr = next((x for x in reversed(in_list()) if x["series"] == series), None)
+        if not pr:
+            raise Problem("This series is gone. Reload the page.")
+    if is_blank(pr):
+        new = False
     found, people = scenario.read(text, pr["project"]["length"], read_key("anthropic")), []
     if read_key("anthropic"):
         with lock:
@@ -3605,7 +3647,7 @@ def use_scenario(pr, text, new):
             pr.pop("shows", None)
         length = sum(s["seconds"] for s in found["scenes"])
         set_project(pr, dict(pr["project"], scenes=found["scenes"], length=length, split="auto", aspect=found["aspect"],
-                             caption=found["caption"], title=number_title(pr, found["title"] or ("New scenario" if new else pr["project"]["title"]), new)))
+                             caption=found["caption"], title=number_title(pr, found["title"] or ("New scenario" if new else pr["project"]["title"]), numbered)))
         save_state()
     return pr
 
@@ -3829,7 +3871,7 @@ class Handler(BaseHTTPRequestHandler):
                     use_lead(pr, str(body.get("key")))
                     save_state()
             elif path == "/api/script":
-                pr = use_scenario(pr, str(body.get("text", "")), bool(body.get("new")))
+                pr = use_scenario(pr, str(body.get("text", "")), bool(body.get("new")), body.get("series"))
             elif path == "/api/library":
                 with lock:
                     change_library(pr, body)
